@@ -271,6 +271,29 @@ export const MIGRATIONS: MigrationDefinition[] = [
       'ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
     ],
   },
+  {
+    version: 5,
+    name: 'branding-kit',
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS branding_kits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '',
+        colors TEXT NOT NULL DEFAULT '[]',
+        fonts TEXT NOT NULL DEFAULT '[]',
+        tone TEXT NOT NULL DEFAULT '',
+        assets TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_branding_project ON branding_kits(project_id);
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS branding_kits (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT '', colors TEXT NOT NULL DEFAULT '[]', fonts TEXT NOT NULL DEFAULT '[]', tone TEXT NOT NULL DEFAULT '', assets TEXT NOT NULL DEFAULT '[]', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_branding_project ON branding_kits(project_id);",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;

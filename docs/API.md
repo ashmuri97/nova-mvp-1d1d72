@@ -269,3 +269,37 @@ Lists the project's image artifacts without loading their base64 content:
 Serves the stored PNG bytes of an image artifact (`Content-Type: image/png`, inline disposition, `Cache-Control: no-store`). Requires authentication; like all GET downloads, the session token may be passed as `?token=` so `<img>` tags work without custom headers. Returns `400` when the artifact exists but is not an image, `404` otherwise (including artifacts owned by someone else — existence is not leaked).
 
 Honest limitations: generation only (editing/variations are planned, not implemented); one image per request; flat per-image cost, no token accounting; images live inline in the database as base64 (~1.33× the PNG size — no binary object store yet); the project-scope budget spend still sums chat messages only, so image cost is visible in the user scope and the usage summary; CI tests run against a stub provider — no live media provider is exercised.
+
+## Creative Studio: branding kit — Phase 4 (tranche 2)
+
+One branding kit per project: a named color palette, a font list, a tone-of-voice note and typed asset references. Its purpose is to *feed design prompts*: when a project with a kit generates an image, a compact style block (brand name, palette hexes, fonts, tone, logo names) is appended after the user prompt — in the request's language (Arabic labels by default, English for `locale: en` users). The block is plain-text guidance: image providers vary in how well they follow it, and nothing here claims brand enforcement.
+
+Storage is a versioned migration (`branding-kit`, version 5, both dialects): one `branding_kits` row per project with the palette, fonts and assets as JSON inside TEXT columns.
+
+### GET /api/projects/:id/branding
+
+Returns the parsed kit, or an honest empty default when nothing was saved:
+
+```json
+{ "kit": { "projectId": 3, "name": "قهوة يمنية", "colors": [{ "name": "الأساسي", "hex": "#1A2B3C" }], "fonts": ["Amiri", "Cairo"], "tone": "دافئة وتراثية", "assets": [{ "name": "الشعار الرئيسي", "kind": "logo", "fileId": 7 }], "updatedAt": "..." } }
+```
+
+### PUT /api/projects/:id/branding
+
+Full-replace upsert (validated, audited as `branding.save`):
+
+```json
+{
+  "name": "قهوة يمنية",
+  "colors": [{ "name": "الأساسي", "hex": "#1A2B3C" }],
+  "fonts": ["Amiri"],
+  "tone": "دافئة وتراثية",
+  "assets": [{ "name": "الشعار الرئيسي", "kind": "logo", "fileId": 7 }]
+}
+```
+
+Validation: `hex` must be `#RRGGBB` (normalized to uppercase on save); at most 12 colors, 8 fonts, 20 assets; names and tone are length-capped; `kind` must be one of `logo`, `image`, `icon`; when `fileId` is given it must reference a file of the same project (foreign files are rejected with `400`). Errors: `400` (validation), `404` (project not found or not owned).
+
+Feeding behavior (no separate endpoint needed): `POST /api/projects/:id/images` on a project with a non-empty kit sends the user prompt, a blank line, then the style block — the user prompt still leads, the artifact name still comes from the raw prompt, and the 4000-character validation still applies to the user prompt only.
+
+Honest limitations: colors/fonts/assets live as JSON inside TEXT columns (a future tranche may normalize assets); only `logo`-kind assets ride the image prompt (icons and images stay metadata for later tranches); asset bytes are never embedded in prompts — only their names.

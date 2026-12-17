@@ -37,6 +37,11 @@ export interface ImageArtifactRow {
 export interface GenerateImageInput {
   prompt: string;
   size?: unknown;
+  /**
+   * Optional style block appended after the user prompt (branding kit).
+   * Not part of the 4000-char validation, which applies to the user prompt.
+   */
+  promptSuffix?: string;
 }
 
 export interface ImageGenerationReport {
@@ -91,7 +96,8 @@ export async function generateProjectImage(
   }
 
   const preWarnings = preBudgetWarnings(await budgetStatus(db, userId, projectId), imageGateway.estimateCost(size), language);
-  const image: ImageResult = await imageGateway.generate({ prompt, size });
+  const fullPrompt = input.promptSuffix ? `${input.prompt}\n\n${input.promptSuffix}` : input.prompt;
+  const image: ImageResult = await imageGateway.generate({ prompt: fullPrompt, size });
 
   const name = prompt.replace(/\s+/g, ' ').slice(0, 60) || `image-${Date.now()}`;
   const res = await db.insert(

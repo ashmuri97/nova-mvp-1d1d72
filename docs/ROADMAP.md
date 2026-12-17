@@ -62,14 +62,18 @@ Known Phase-2 limitations (honest):
 
 - ✅ Image generation via registered media providers — `src/gateway/image-registry.ts` (`ImageGateway`: a ranked chain per request — quality first, then cost — size-aware filtering, per-model retries with exponential backoff and fallback down the chain) and `src/gateway/image-adapter.ts` (OpenAI-compatible `POST /images/generations` asking for inline `b64_json`, configured via `NOVA_IMAGE_*` env vars falling back to the shared OpenAI settings). Generated images are stored as project artifacts of kind `image` (base64 PNG in the artifact content with an initial `artifact_versions` row), served as PNG bytes at `GET /api/artifacts/:id/image`, listed without their heavy content at `GET /api/projects/:id/images`, and recorded as `usage_events` rows (`image_generation`) so the existing usage summary and budget warnings cover them; the web client gained an images tab (prompt, size, gallery with previews and downloads). Honest limitations: **no local fallback** — the local economy engine cannot draw, so an unconfigured deployment returns a clear 503 instead of fabricating an image; generation only — editing/variations (`/images/edits`) and multi-image batches are not implemented; the cost is a flat per-image value (`NOVA_IMAGE_COST_PER_IMAGE`, default 4 credits) with no token accounting; images live inline in the database as base64 (~1.33× the PNG size — no binary object store yet); the adapter requires inline `b64_json` and does not fetch provider URLs; CI exercises a stub provider — no live media provider is called anywhere; and the project-scope budget spend still sums chat messages only (image cost is visible in the user scope and the usage summary).
 
+## Done — Phase 4 (Creative Studio, tranche 2)
+
+- ✅ Branding kit per project (colors, fonts, assets) feeding design prompts — migration `branding-kit` (version 5, both dialects) adds a per-project kit: named palette (≤ 12 colors, `#RRGGBB` validated and normalized), font list (≤ 8), tone-of-voice note and typed asset references (`logo|image|icon`, optionally bound to a file of the same project — foreign files are rejected). `PUT /api/projects/:id/branding` validates and upserts (one row per project, audited), `GET /api/projects/:id/branding` returns the parsed kit or an honest empty default. The kit feeds design prompts: image generation on a project with a kit appends `buildBrandPrompt()` — a compact Arabic/English style block (brand name, palette hexes, fonts, tone, logo names) — after the user prompt, verified end-to-end against a stub provider. Web client gained a branding tab (palette rows with live swatches, fonts, tone, assets bound to project files). Honest limitations: colors/fonts/assets are stored as JSON inside TEXT columns (both drivers carry them; normalization is future work); the style block is plain-text guidance — image providers vary in how well they follow it, and nothing claims brand *enforcement*; only logo-kind assets ride the image prompt (icons/images stay metadata for later tranches); asset binary bytes are not embedded in prompts, only their names.
+
 ## Next
 
-(nothing blocked — remaining Creative Studio items: branding kit per project, presentations/infographic templates, then image editing)
+(nothing blocked — remaining Creative Studio items: presentations and infographic templates, then image editing)
 
 ## Phase 4 — Creative Studio
 
-- ✅ Image generation via registered media providers (tranche 1 above; editing planned next)
-- Branding kit per project (colors, fonts, assets) feeding design prompts
+- ✅ Image generation via registered media providers (tranche 1; editing planned next)
+- ✅ Branding kit per project (colors, fonts, assets) feeding design prompts (tranche 2 above)
 - Presentations and infographic templates
 
 ## Phase 5 — Development Studio
