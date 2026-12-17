@@ -341,6 +341,65 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS commit_blobs (hash TEXT PRIMARY KEY, size BIGINT NOT NULL, content TEXT NOT NULL);",
     ],
   },
+  {
+    // Agents & Automation tranche 1: the agent runtime. An agent is a stored
+    // definition (goal + tool whitelist + hard step/credit budgets + an
+    // approval gate flag); a run executes synchronously and every step —
+    // ok, failed or invalid — is recorded as-is. Tools are the project's
+    // real services, accounted under their own task kinds.
+    version: 7,
+    name: 'agent-runtime',
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS agents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        tools TEXT NOT NULL DEFAULT '[]',
+        max_steps INTEGER NOT NULL,
+        max_credits REAL NOT NULL,
+        require_approval INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
+      CREATE TABLE IF NOT EXISTS agent_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        final TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT '',
+        steps_done INTEGER NOT NULL DEFAULT 0,
+        credits_spent REAL NOT NULL DEFAULT 0,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id);
+      CREATE TABLE IF NOT EXISTS agent_steps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id INTEGER NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        tool TEXT NOT NULL,
+        status TEXT NOT NULL,
+        request TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        cost_credits REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE(run_id, idx)
+      );
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS agents (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, goal TEXT NOT NULL, tools TEXT NOT NULL DEFAULT '[]', max_steps INTEGER NOT NULL, max_credits DOUBLE PRECISION NOT NULL, require_approval INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);",
+      "CREATE TABLE IF NOT EXISTS agent_runs (id BIGSERIAL PRIMARY KEY, agent_id BIGINT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, status TEXT NOT NULL, final TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', steps_done INTEGER NOT NULL DEFAULT 0, credits_spent DOUBLE PRECISION NOT NULL DEFAULT 0, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), finished_at TIMESTAMPTZ); CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id);",
+      "CREATE TABLE IF NOT EXISTS agent_steps (id BIGSERIAL PRIMARY KEY, run_id BIGINT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(run_id, idx));",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;
