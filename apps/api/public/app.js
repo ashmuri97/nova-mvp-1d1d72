@@ -1,0 +1,637 @@
+/* NOVA AI STUDIO — Web client (vanilla JS, no build step) */
+'use strict';
+
+const API = {
+  token: localStorage.getItem('nova_token') || null,
+  async request(path, options = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+    const res = await fetch(path, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  },
+  get(path) { return this.request(path); },
+  post(path, body) { return this.request(path, { method: 'POST', body: JSON.stringify(body || {}) }); },
+  patch(path, body) { return this.request(path, { method: 'PATCH', body: JSON.stringify(body || {}) }); },
+  del(path) { return this.request(path, { method: 'DELETE' }); },
+};
+
+const I18N = {
+  ar: {
+    tagline: 'منصة إنجاز ذكية — من الفكرة إلى العمل المكتمل',
+    heroLead: 'لا تنتقل بين عشرات الأدوات. اشرح ما تريد، وتتولى NOVA الفهم والتخطيط والتنفيذ والتحقق والتسليم.',
+    flow: ['فهم', 'بحث', 'تخطيط', 'إنشاء', 'تنفيذ', 'تحقق', 'تسليم'],
+    featuresTitle: 'ماذا تقدم NOVA؟',
+    f1t: 'مشاريع بذاكرة مستمرة', f1d: 'سياق مشروعك محفوظ ومنظم وقابل للتعديل — لا تكرر شرح طلبك.',
+    f2t: 'توجيه ذكي للنماذج', f2d: 'كل مهمة تُوجَّه لأفضل محرك متاح وفق الجودة والسرعة والتكلفة واللغة.',
+    f3t: 'تحليل ملفات حقيقي', f3d: 'ارفع ملفاتك ونصوصها وتُستخدم في الإجابات والتحليل والتخطيط.',
+    f4t: 'شفافية التكلفة', f4d: 'كل عملية مسجلة: النموذج، الاستهلاك، التكلفة، ومدة التنفيذ.',
+    startNow: 'ابدأ الآن',
+    login: 'دخول', register: 'حساب جديد',
+    email: 'البريد الإلكتروني', password: 'كلمة المرور', name: 'الاسم',
+    logout: 'خروج',
+    projects: 'المشاريع', newProject: 'مشروع جديد', quickChat: 'محادثة سريعة', usage: 'الاستخدام',
+    overview: 'نظرة عامة', chat: 'المحادثة الذكية', files: 'الملفات', memory: 'ذاكرة المشروع', history: 'المحادثات السابقة',
+    projectName: 'اسم المشروع', projectDesc: 'وصف مختصر', create: 'إنشاء',
+    sendMessage: 'إرسال', thinking: 'جارٍ التفكير والتنفيذ…',
+    uploadFile: 'رفع ملف', deleteFile: 'حذف',
+    memoryKind: 'النوع', memoryKey: 'المفتاح', memoryValue: 'القيمة', addMemory: 'إضافة إلى الذاكرة',
+    kinds: { decision: 'قرار', requirement: 'متطلب', preference: 'تفضيل', fact: 'معلومة', issue: 'مشكلة' },
+    noProjects: 'لا توجد مشاريع بعد. أنشئ مشروعك الأول.',
+    noMessages: 'ابدأ المحادثة — اكتب طلبك وستُخطط NOVA وتنفذه.',
+    planLabel: 'خطة التنفيذ', validationLabel: 'التحقق', taskLabel: 'نوع المهمة', modelLabel: 'النموذج', costLabel: 'التكلفة', latencyLabel: 'الزمن',
+    credits: 'الرصيد', calls: 'العمليات', tokens: 'الرموز',
+    theme: 'الوضع', lang: 'English',
+    toastSaved: 'تم الحفظ', toastError: 'حدث خطأ',
+    textExtracted: 'تم استخراج النص', noTextExtracted: 'لم يُستخرج نص (ملف ثنائي)',
+    convTitle: 'عنوان', open: 'فتح', back: 'رجوع',
+    rename: 'تعديل', archive: 'أرشفة', deleteProject: 'حذف المشروع', confirmDelete: 'هل تريد الحذف نهائياً؟',
+  },
+  en: {
+    tagline: 'An intelligent completion platform — from idea to finished work',
+    heroLead: 'Stop juggling dozens of tools. Describe what you want; NOVA understands, plans, executes, validates and delivers.',
+    flow: ['Understand', 'Research', 'Plan', 'Create', 'Execute', 'Validate', 'Deliver'],
+    featuresTitle: 'What does NOVA offer?',
+    f1t: 'Projects with persistent memory', f1d: 'Your project context is stored, structured and editable — never re-explain yourself.',
+    f2t: 'Smart model routing', f2d: 'Every task is routed to the best available engine by quality, speed, cost and language.',
+    f3t: 'Real file analysis', f3d: 'Upload files and their content is used for answers, analysis and planning.',
+    f4t: 'Cost transparency', f4d: 'Every operation is logged: model, usage, cost and execution time.',
+    startNow: 'Get started',
+    login: 'Sign in', register: 'Create account',
+    email: 'Email', password: 'Password', name: 'Name',
+    logout: 'Sign out',
+    projects: 'Projects', newProject: 'New project', quickChat: 'Quick chat', usage: 'Usage',
+    overview: 'Overview', chat: 'AI Chat', files: 'Files', memory: 'Project memory', history: 'Conversations',
+    projectName: 'Project name', projectDesc: 'Short description', create: 'Create',
+    sendMessage: 'Send', thinking: 'Thinking and executing…',
+    uploadFile: 'Upload file', deleteFile: 'Delete',
+    memoryKind: 'Kind', memoryKey: 'Key', memoryValue: 'Value', addMemory: 'Add to memory',
+    kinds: { decision: 'Decision', requirement: 'Requirement', preference: 'Preference', fact: 'Fact', issue: 'Issue' },
+    noProjects: 'No projects yet. Create your first one.',
+    noMessages: 'Start the conversation — write your request and NOVA will plan and execute it.',
+    planLabel: 'Execution plan', validationLabel: 'Validation', taskLabel: 'Task kind', modelLabel: 'Model', costLabel: 'Cost', latencyLabel: 'Latency',
+    credits: 'Credits', calls: 'Calls', tokens: 'Tokens',
+    theme: 'Theme', lang: 'العربية',
+    toastSaved: 'Saved', toastError: 'An error occurred',
+    textExtracted: 'Text extracted', noTextExtracted: 'No text extracted (binary file)',
+    convTitle: 'Title', open: 'Open', back: 'Back',
+    rename: 'Edit', archive: 'Archive', deleteProject: 'Delete project', confirmDelete: 'Delete permanently?',
+  },
+};
+
+const state = {
+  lang: localStorage.getItem('nova_lang') || 'ar',
+  theme: localStorage.getItem('nova_theme') || 'dark',
+  user: null,
+  projects: [],
+  project: null,
+  tab: 'chat',
+  messages: [],
+  conversationId: null,
+  conversations: [],
+  memory: [],
+  files: [],
+  models: [],
+};
+
+const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || I18N.ar[key] || key;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function applyLangTheme() {
+  document.body.dataset.theme = state.theme;
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+}
+
+function setLang(lang) { state.lang = lang; localStorage.setItem('nova_lang', lang); applyLangTheme(); render(); }
+function setTheme(theme) { state.theme = theme; localStorage.setItem('nova_theme', theme); applyLangTheme(); render(); }
+
+/* ---------- views ---------- */
+
+function topbarHtml() {
+  return `
+  <header class="topbar">
+    <div class="brand"><div class="logo">N</div> NOVA AI STUDIO</div>
+    <div class="topbar-actions">
+      ${state.user ? `<span class="badge">${esc(state.user.credits.toFixed(1))} ${t('credits')}</span>` : ''}
+      <button class="btn btn-sm" id="lang-btn">${t('lang')}</button>
+      <button class="btn btn-sm" id="theme-btn">${state.theme === 'dark' ? '☀️' : '🌙'}</button>
+      ${state.user ? `<button class="btn btn-sm" id="logout-btn">${t('logout')}</button>` : ''}
+    </div>
+  </header>`;
+}
+
+function landingHtml() {
+  return `
+  ${topbarHtml()}
+  <div class="container">
+    <section class="hero">
+      <h1>NOVA AI STUDIO<br /><em>${t('tagline')}</em></h1>
+      <p class="lead">${t('heroLead')}</p>
+      <div class="flow">${t('flow').map((s) => `<span>${s}</span>`).join('<b>→</b>')}</div>
+      <button class="btn btn-primary" id="start-btn">${t('startNow')}</button>
+    </section>
+    <section class="features">
+      <h2>${t('featuresTitle')}</h2>
+      <div class="grid grid-2">
+        <div class="card"><h3>${t('f1t')}</h3><p style="color:var(--text-muted)">${t('f1d')}</p></div>
+        <div class="card"><h3>${t('f2t')}</h3><p style="color:var(--text-muted)">${t('f2d')}</p></div>
+        <div class="card"><h3>${t('f3t')}</h3><p style="color:var(--text-muted)">${t('f3d')}</p></div>
+        <div class="card"><h3>${t('f4t')}</h3><p style="color:var(--text-muted)">${t('f4d')}</p></div>
+      </div>
+    </section>
+  </div>`;
+}
+
+function authHtml(mode) {
+  return `
+  ${topbarHtml()}
+  <div class="auth-wrap">
+    <div class="card">
+      <div class="auth-tabs">
+        <button data-mode="login" class="${mode === 'login' ? 'active' : ''}">${t('login')}</button>
+        <button data-mode="register" class="${mode === 'register' ? 'active' : ''}">${t('register')}</button>
+      </div>
+      <form id="auth-form">
+        ${mode === 'register' ? `<label class="field"><span>${t('name')}</span><input class="input" name="name" required /></label>` : ''}
+        <label class="field"><span>${t('email')}</span><input class="input" name="email" type="email" required /></label>
+        <label class="field"><span>${t('password')}</span><input class="input" name="password" type="password" minlength="8" required /></label>
+        <button class="btn btn-primary" style="width:100%" type="submit">${mode === 'login' ? t('login') : t('register')}</button>
+        <div class="error-text hidden" id="auth-error"></div>
+      </form>
+    </div>
+  </div>`;
+}
+
+async function appHtml() {
+  const tabs = ['chat', 'files', 'memory', 'history', 'usage'];
+  const p = state.project;
+  return `
+  ${topbarHtml()}
+  <div class="app-layout">
+    <nav class="sidebar">
+      <button class="nav-item ${!p ? 'active' : ''}" data-nav="overview">${t('overview')}</button>
+      <button class="nav-item" data-nav="quick">${t('quickChat')}</button>
+      <button class="nav-item" data-nav="usage">${t('usage')}</button>
+      <div class="section-title">${t('projects')}</div>
+      ${state.projects.map((pr) => `
+        <button class="nav-item ${p && p.id === pr.id ? 'active' : ''}" data-project="${pr.id}">${esc(pr.name)}</button>`).join('')}
+      <button class="btn btn-sm new-project" id="new-project-btn">＋ ${t('newProject')}</button>
+    </nav>
+    <main class="main" id="main-area">
+      ${p ? `
+        <div class="workspace-tabs">
+          ${tabs.map((tb) => `<button data-tab="${tb}" class="${state.tab === tb ? 'active' : ''}">${t(tb)}</button>`).join('')}
+        </div>
+        <div id="tab-content">${await tabContentHtml()}</div>
+      ` : overviewHtml()}
+    </main>
+  </div>`;
+}
+
+function overviewHtml() {
+  if (state.nav === 'quick') return quickChatHtml();
+  if (state.nav === 'usage') return usageHtml();
+  return `
+    <div class="hero" style="padding-top:0">
+      <h2>${t('tagline')}</h2>
+      <p class="lead">${t('heroLead')}</p>
+      <button class="btn btn-primary" id="new-project-btn2">＋ ${t('newProject')}</button>
+    </div>
+    ${state.projects.length === 0
+      ? `<div class="empty-state">${t('noProjects')}</div>`
+      : `<div class="grid grid-2">${state.projects.map((pr) => `
+          <div class="card">
+            <h3>${esc(pr.name)}</h3>
+            <p style="color:var(--text-muted)">${esc(pr.description || '')}</p>
+            <p class="meta" style="color:var(--text-muted);font-size:.8rem;margin-top:8px">${esc(pr.created_at.slice(0, 10))}</p>
+            <button class="btn btn-sm btn-primary" data-project="${pr.id}" style="margin-top:8px">${t('open')}</button>
+          </div>`).join('')}</div>`}`;
+}
+
+function quickChatHtml() {
+  return `
+    <div class="card chat-box">
+      <h3>${t('quickChat')}</h3>
+      <div class="messages" id="messages"></div>
+      <div class="chat-input-row">
+        <textarea class="input" id="chat-input" placeholder="${t('sendMessage')}"></textarea>
+        <button class="btn btn-primary" id="send-btn">${t('sendMessage')}</button>
+      </div>
+    </div>`;
+}
+
+function usageHtml() {
+  return `<div class="card"><h3>${t('usage')}</h3><div class="loading" id="usage-loading">…</div><div id="usage-body"></div></div>`;
+}
+
+async function tabContentHtml() {
+  const p = state.project;
+  switch (state.tab) {
+    case 'chat': {
+      const convs = state.conversations;
+      return `
+      <div class="card chat-box">
+        <div class="messages" id="messages">
+          ${state.messages.length === 0 ? `<div class="empty-state">${t('noMessages')}</div>` : state.messages.map(renderMsg).join('')}
+        </div>
+        <div class="chat-input-row">
+          <textarea class="input" id="chat-input" placeholder="${t('sendMessage')}"></textarea>
+          <button class="btn btn-primary" id="send-btn">${t('sendMessage')}</button>
+        </div>
+      </div>`;
+    }
+    case 'files': {
+      await loadFiles();
+      return `
+      <div class="card">
+        <h3>${t('files')}</h3>
+        <div style="margin:var(--space-4) 0">
+          <input type="file" id="file-input" class="input" />
+          <button class="btn btn-primary" id="upload-btn" style="margin-top:8px">${t('uploadFile')}</button>
+        </div>
+        <div id="files-list">
+          ${state.files.length === 0 ? `<div class="empty-state">—</div>` : state.files.map((f) => `
+            <div class="file-row">
+              <div><strong>${esc(f.name)}</strong> <span class="badge">${esc(f.mime)}</span>
+                <div class="meta" style="color:var(--text-muted);font-size:.78rem">
+                  ${(f.size / 1024).toFixed(1)} KB • ${f.extracted_chars > 0 ? t('textExtracted') : t('noTextExtracted')}
+                </div>
+              </div>
+              <button class="btn btn-sm btn-danger" data-del-file="${f.id}">${t('deleteFile')}</button>
+            </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    case 'memory': {
+      await loadMemory();
+      return `
+      <div class="card">
+        <h3>${t('memory')}</h3>
+        <div class="grid" style="grid-template-columns:1fr 2fr auto;gap:8px;margin:var(--space-4) 0">
+          <select class="input" id="memory-kind">
+            ${Object.entries(t('kinds')).map(([k, label]) => `<option value="${k}">${label}</option>`).join('')}
+          </select>
+          <input class="input" id="memory-key" placeholder="${t('memoryKey')}" />
+          <button class="btn btn-primary" id="add-memory-btn" style="grid-column:1/-1">${t('addMemory')}</button>
+        </div>
+        <textarea class="input" id="memory-value" placeholder="${t('memoryValue')}" style="margin-bottom:8px"></textarea>
+        <div id="memory-list">
+          ${state.memory.length === 0 ? `<div class="empty-state">—</div>` : state.memory.map((m) => `
+            <div class="memory-row">
+              <div>
+                <span class="badge">${t('kinds')[m.kind] || m.kind}</span>
+                <strong>${esc(m.key)}</strong>
+                <div style="white-space:pre-wrap">${esc(m.value)}</div>
+              </div>
+              <button class="btn btn-sm btn-danger" data-del-memory="${m.id}">${t('deleteFile')}</button>
+            </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    case 'history': {
+      const convs = state.conversations;
+      return `
+      <div class="card">
+        <h3>${t('history')}</h3>
+        ${convs.length === 0 ? `<div class="empty-state">—</div>` : convs.map((c) => `
+          <div class="file-row">
+            <div><strong>${esc(c.title)}</strong><div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(c.created_at.slice(0, 16).replace('T', ' '))}</div></div>
+            <button class="btn btn-sm" data-conv="${c.id}">${t('open')}</button>
+          </div>`).join('')}
+        <button class="btn" id="back-chat-btn" style="margin-top:12px">${t('chat')}</button>
+      </div>`;
+    }
+    case 'usage':
+      return usageHtml();
+    default:
+      return '';
+  }
+}
+
+function renderMsg(m) {
+  const meta = m.role === 'assistant' && m.model
+    ? `<div class="msg-meta">${esc(m.model)} • ${t('costLabel')}: ${Number(m.cost_credits || 0).toFixed(3)} • ${Number(m.latency_ms || 0)}ms${m.task_kind ? ' • ' + esc(m.task_kind) : ''}</div>`
+    : '';
+  return `<div class="msg ${m.role}">${esc(m.content)}${meta}</div>`;
+}
+
+/* ---------- data loading ---------- */
+
+async function loadProjects() {
+  const data = await API.get('/api/projects');
+  state.projects = data.projects || [];
+}
+
+async function loadConversations() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/conversations`);
+  state.conversations = data.conversations || [];
+}
+
+async function loadMemory() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/memory`);
+  state.memory = data.memory || [];
+}
+
+async function loadFiles() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/files`);
+  state.files = data.files || [];
+}
+
+async function loadModels() {
+  if (state.models.length) return;
+  const data = await API.get('/api/models');
+  state.models = data.models || [];
+}
+
+async function openProject(id) {
+  state.project = state.projects.find((p) => p.id === Number(id));
+  state.tab = 'chat';
+  state.messages = [];
+  state.conversationId = null;
+  await loadConversations();
+  render();
+}
+
+async function openConversation(id) {
+  const data = await API.get(`/api/conversations/${id}`);
+  state.conversationId = data.conversation.id;
+  state.tab = 'chat';
+  state.project = state.projects.find((p) => p.id === data.conversation.project_id) || state.project;
+  state.messages = data.messages;
+  render();
+}
+
+/* ---------- actions ---------- */
+
+async function sendMessage() {
+  const input = document.getElementById('chat-input');
+  const box = document.getElementById('messages');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+
+  const userMsg = { role: 'user', content: text };
+  if (box.querySelector('.empty-state')) box.innerHTML = '';
+  box.insertAdjacentHTML('beforeend', renderMsg(userMsg));
+  const pending = document.createElement('div');
+  pending.className = 'loading';
+  pending.textContent = t('thinking');
+  box.insertAdjacentElement('beforeend', pending);
+  box.scrollTop = box.scrollHeight;
+
+  try {
+    const endpoint = state.project && state.tab === 'chat'
+      ? `/api/projects/${state.project.id}/chat`
+      : '/api/chat';
+    const body = { message: text };
+    if (state.conversationId) body.conversationId = state.conversationId;
+    const fileInput = document.getElementById('file-input');
+    if (fileInput && fileInput.dataset.selectedIds) body.fileIds = JSON.parse(fileInput.dataset.selectedIds);
+
+    const result = await API.post(endpoint, body);
+    state.conversationId = result.conversationId;
+    pending.remove();
+    box.insertAdjacentHTML('beforeend', `
+      <div class="msg assistant">${esc(result.completion.text)}
+        <div class="msg-meta">
+          ${t('modelLabel')}: ${esc(result.completion.model)} • ${t('taskLabel')}: ${esc(result.plan.taskKind)} •
+          ${t('costLabel')}: ${result.completion.costCredits.toFixed(3)} • ${t('latencyLabel')}: ${result.completion.latencyMs}ms
+        </div>
+        <div class="plan-box">
+          <strong>${t('planLabel')}:</strong>
+          <ol style="margin:4px 18px 4px 0;padding-inline-start:18px">${result.plan.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+          ${result.plan.contextSources.length ? `<div>${t('validationLabel')}: ${result.plan.contextSources.map(esc).join(' • ')}</div>` : ''}
+          ${result.validation.warnings.length ? `<div style="color:var(--warning)">⚠ ${result.validation.warnings.map(esc).join(' | ')}</div>` : ''}
+        </div>
+      </div>`);
+    box.scrollTop = box.scrollHeight;
+    if (state.user) {
+      state.user.credits -= result.completion.costCredits;
+      const badge = document.querySelector('.topbar .badge');
+      if (badge) badge.textContent = `${state.user.credits.toFixed(1)} ${t('credits')}`;
+    }
+    if (state.project) loadConversations();
+  } catch (err) {
+    pending.remove();
+    box.insertAdjacentHTML('beforeend', `<div class="error-text">${esc(err.message)}</div>`);
+  }
+}
+
+async function uploadFile() {
+  const fileInput = document.getElementById('file-input');
+  const file = fileInput.files[0];
+  if (!file) { toast(t('toastError')); return; }
+  const buf = await file.arrayBuffer();
+  let binary = '';
+  const bytes = new Uint8Array(buf);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  const b64 = btoa(binary);
+  const data = await API.post(`/api/projects/${state.project.id}/files`, {
+    name: file.name, mime: file.type || 'application/octet-stream', contentBase64: b64,
+  });
+  toast(t('toastSaved'));
+  render();
+}
+
+async function addMemory() {
+  const kind = document.getElementById('memory-kind').value;
+  const key = document.getElementById('memory-key').value.trim();
+  const value = document.getElementById('memory-value').value.trim();
+  if (!key || !value) { toast(t('toastError')); return; }
+  await API.post(`/api/projects/${state.project.id}/memory`, { kind, key, value });
+  toast(t('toastSaved'));
+  render();
+}
+
+async function loadUsage() {
+  const body = document.getElementById('usage-body');
+  const loading = document.getElementById('usage-loading');
+  try {
+    const data = await API.get('/api/usage/summary');
+    if (loading) loading.remove();
+    const totalCalls = data.byProvider.reduce((a, r) => a + r.calls, 0);
+    const totalTokens = data.byProvider.reduce((a, r) => a + (r.tokens_in + r.tokens_out), 0);
+    body.innerHTML = `
+      <div class="stat-cards">
+        <div class="stat-card"><div class="value">${data.credits.toFixed(1)}</div><div class="label">${t('credits')}</div></div>
+        <div class="stat-card"><div class="value">${totalCalls}</div><div class="label">${t('calls')}</div></div>
+        <div class="stat-card"><div class="value">${totalTokens}</div><div class="label">${t('tokens')}</div></div>
+      </div>
+      ${data.byProvider.length === 0 ? '<div class="empty-state">—</div>' : `
+      <table class="data">
+        <thead><tr><th>Provider</th><th>Model</th><th>${t('calls')}</th><th>${t('tokens')}</th><th>${t('costLabel')}</th><th>${t('latencyLabel')}</th></tr></thead>
+        <tbody>${data.byProvider.map((r) => `
+          <tr><td>${esc(r.provider)}</td><td>${esc(r.model)}</td><td>${r.calls}</td>
+          <td>${r.tokens_in + r.tokens_out}</td><td>${Number(r.cost_credits).toFixed(3)}</td><td>${Math.round(r.avg_latency_ms)}ms</td></tr>`).join('')}
+        </tbody>
+      </table>`}`;
+  } catch (err) {
+    if (loading) loading.textContent = err.message;
+  }
+}
+
+/* ---------- render & events ---------- */
+
+function render() {
+  applyLangTheme();
+  const app = document.getElementById('app');
+  if (!API.token) {
+    app.innerHTML = state.authMode === 'register' || state.authMode === 'login'
+      ? authHtml(state.authMode || 'login')
+      : landingHtml();
+    wireCommon();
+    wireLanding();
+    return;
+  }
+  appHtml().then((html) => {
+    app.innerHTML = html;
+    wireCommon();
+    wireApp();
+    if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
+  }).catch((err) => {
+    if (err.message && (err.message.includes('401') || err.message.toLowerCase().includes('authentication'))) {
+      API.token = null;
+      localStorage.removeItem('nova_token');
+      state.user = null;
+      render();
+    } else {
+      toast(err.message || t('toastError'));
+    }
+  });
+}
+
+function wireCommon() {
+  const langBtn = document.getElementById('lang-btn');
+  if (langBtn) langBtn.onclick = () => setLang(state.lang === 'ar' ? 'en' : 'ar');
+  const themeBtn = document.getElementById('theme-btn');
+  if (themeBtn) themeBtn.onclick = () => setTheme(state.theme === 'dark' ? 'light' : 'dark');
+  const logoutBtn = document.getElementById('logout-btn');
+  if (logoutBtn) logoutBtn.onclick = async () => {
+    try { await API.post('/api/auth/logout'); } catch (_) { /* ignore */ }
+    API.token = null;
+    localStorage.removeItem('nova_token');
+    state.user = null;
+    state.project = null;
+    render();
+  };
+}
+
+function wireLanding() {
+  const start = document.getElementById('start-btn');
+  if (start) start.onclick = () => { state.authMode = 'login'; render(); };
+  const authForm = document.getElementById('auth-form');
+  if (authForm) {
+    authForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(authForm);
+      const mode = state.authMode || 'login';
+      const errorEl = document.getElementById('auth-error');
+      errorEl.classList.add('hidden');
+      try {
+        const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+        const body = { email: fd.get('email'), password: fd.get('password') };
+        if (mode === 'register') body.name = fd.get('name');
+        const data = await API.post(path, body);
+        API.token = data.token;
+        localStorage.setItem('nova_token', data.token);
+        state.user = data.user;
+        await loadProjects();
+        state.authMode = null;
+        render();
+      } catch (err) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove('hidden');
+      }
+    };
+  }
+  document.querySelectorAll('.auth-tabs button').forEach((b) => {
+    b.onclick = () => { state.authMode = b.dataset.mode; render(); };
+  });
+}
+
+function wireApp() {
+  document.querySelectorAll('[data-nav]').forEach((b) => {
+    b.onclick = () => { state.nav = b.dataset.nav; state.project = null; render(); };
+  });
+  document.querySelectorAll('[data-project]').forEach((b) => {
+    b.onclick = () => openProject(b.dataset.project);
+  });
+  document.querySelectorAll('[data-tab]').forEach((b) => {
+    b.onclick = () => { state.tab = b.dataset.tab; render(); };
+  });
+  document.querySelectorAll('[data-conv]').forEach((b) => {
+    b.onclick = () => openConversation(b.dataset.conv);
+  });
+  const newProjectBtns = [document.getElementById('new-project-btn'), document.getElementById('new-project-btn2')];
+  newProjectBtns.forEach((btn) => {
+    if (!btn) return;
+    btn.onclick = async () => {
+      const name = prompt(t('projectName'));
+      if (!name) return;
+      const description = prompt(t('projectDesc')) || '';
+      await API.post('/api/projects', { name, description });
+      await loadProjects();
+      render();
+    };
+  });
+  const sendBtn = document.getElementById('send-btn');
+  if (sendBtn) {
+    sendBtn.onclick = sendMessage;
+    const input = document.getElementById('chat-input');
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    });
+  }
+  const uploadBtn = document.getElementById('upload-btn');
+  if (uploadBtn) uploadBtn.onclick = uploadFile;
+  const addMemoryBtn = document.getElementById('add-memory-btn');
+  if (addMemoryBtn) addMemoryBtn.onclick = addMemory;
+  document.querySelectorAll('[data-del-file]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('confirmDelete'))) return;
+      await API.del(`/api/files/${b.dataset.delFile}`);
+      render();
+    };
+  });
+  document.querySelectorAll('[data-del-memory]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('confirmDelete'))) return;
+      await API.del(`/api/projects/${state.project.id}/memory/${b.dataset.delMemory}`);
+      render();
+    };
+  });
+  const backBtn = document.getElementById('back-chat-btn');
+  if (backBtn) backBtn.onclick = () => { state.tab = 'chat'; state.conversationId = null; state.messages = []; render(); };
+}
+
+/* ---------- boot ---------- */
+
+(async function boot() {
+  applyLangTheme();
+  if (API.token) {
+    try {
+      state.user = await API.get('/api/me');
+      await loadProjects();
+      await loadModels();
+    } catch (_) {
+      API.token = null;
+      localStorage.removeItem('nova_token');
+    }
+  }
+  render();
+})();

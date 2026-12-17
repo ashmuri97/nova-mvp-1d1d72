@@ -1,0 +1,235 @@
+import { DatabaseSync } from 'node:sqlite';
+import { ModelGateway } from '../gateway/registry.js';
+import { CompletionResult, TaskKind } from '../gateway/types.js';
+import { detectLanguage, Language } from '../language.js';
+import { HttpError } from '../router.js';
+
+const AR_KEYWORDS: Array<[TaskKind, string[]]> = [
+  ['data', ['بيانات', 'جدول', 'csv', 'excel', 'إحصاء', 'احصاء', 'متوسط', 'تحليل بيانات', 'أعمدة', 'رسوم بيانية']],
+  ['translation', ['ترجم', 'ترجمة', 'translate']],
+  ['planning', ['خطة', 'خطط', 'خطوة', 'خطوات', 'جدول زمني', 'plan', 'خارطة']],
+  ['writing', ['اكتب', 'مقال', 'مقالة', 'رسالة', 'بريد', 'تقرير', 'مسودة', 'منشور', 'تدوينة']],
+  ['education', ['اشرح', 'درس', 'امتحان', 'أسئلة', 'تعلم', 'مذاكرة', 'شرح']],
+  ['analysis', ['حلل', 'تحليل', 'قارن', 'مقارنة', 'قيّم', 'تقييم', 'دراسة']],
+  ['coding', ['كود', 'برمج', 'برمجة', 'دالة', 'خطأ برمجي', 'debug', 'code', 'function', 'api']],
+  ['file_analysis', ['الملف', 'الملفات', 'ملف', 'لخص الملف', 'حلل الملف']],
+];
+
+const EN_KEYWORDS: Array<[TaskKind, string[]]> = [
+  ['data', ['data', 'csv', 'excel', 'statistics', 'dataset', 'column', 'chart']],
+  ['coding', ['code', 'function', 'debug', 'refactor', 'api', 'website', 'app']],
+  ['translation', ['translate', 'translation']],
+  ['planning', ['plan', 'roadmap', 'steps', 'milestones']],
+  ['file_analysis', ['file', 'document', 'summarize the file', 'analyze the file']],
+  ['education', ['explain', 'lesson', 'quiz', 'teach', 'study']],
+  ['writing', ['write', 'draft', 'article', 'email', 'report', 'post']],
+  ['analysis', ['analyze', 'compare', 'evaluate', 'assess', 'study']],
+];
+
+export interface OrchestratorContextInput {
+  goal: string;
+  projectId?: number;
+  fileTexts?: string[];
+}
+
+export interface OrchestratorPlan {
+  taskKind: TaskKind;
+  language: Language;
+  complexity: 'simple' | 'standard' | 'deep';
+  steps: string[];
+  contextSources: string[];
+}
+
+export interface OrchestratorResult {
+  plan: OrchestratorPlan;
+  completion: CompletionResult;
+  validation: { passed: boolean; checks: string[]; warnings: string[] };
+  messageId: number;
+  conversationId: number;
+}
+
+function classify(goal: string): TaskKind {
+  const lower = goal.toLowerCase();
+  for (const [kind, words] of AR_KEYWORDS) {
+    if (words.some((w) => goal.includes(w))) return kind;
+  }
+  for (const [kind, words] of EN_KEYWORDS) {
+    if (words.some((w) => lower.includes(w))) return kind;
+  }
+  return 'simple_qa';
+}
+
+function estimateComplexity(goal: string): OrchestratorPlan['complexity'] {
+  const words = goal.trim().split(/\s+/).length;
+  if (words <= 6) return 'simple';
+  if (words <= 40) return 'standard';
+  return 'deep';
+}
+
+const KIND_LABELS: Record<TaskKind, { ar: string; en: string }> = {
+  simple_qa: { ar: 'سؤال عام', en: 'General question' },
+  writing: { ar: 'كتابة', en: 'Writing' },
+  analysis: { ar: 'تحليل', en: 'Analysis' },
+  planning: { ar: 'تخطيط', en: 'Planning' },
+  coding: { ar: 'برمجة', en: 'Coding' },
+  data: { ar: 'بيانات', en: 'Data' },
+  file_analysis: { ar: 'تحليل ملفات', en: 'File analysis' },
+  translation: { ar: 'ترجمة', en: 'Translation' },
+  education: { ar: 'تعليم', en: 'Education' },
+};
+
+function buildPlanSteps(taskKind: TaskKind, language: Language, complexity: OrchestratorPlan['complexity']): string[] {
+  const ar = language === 'ar';
+  const base = ar
+    ? ['فهم الهدف وتحديد المطلوب', 'تجميع السياق من ذاكرة المشروع والملفات', `تنفيذ المهمة عبر مسار «${KIND_LABELS[taskKind].ar}»`, 'التحقق من اكتمال النتيجة وجودها', 'حفظ المخرجات وتسليمها']
+    : ['Understand the goal', 'Assemble context from project memory and files', `Execute via the "${KIND_LABELS[taskKind].en}" path`, 'Validate completeness and quality', 'Persist and deliver the result'];
+  if (complexity === 'deep') {
+    return ar
+      ? [base[0], base[1], 'تقسيم المهمة إلى أجزاء متتابعة', base[2], base[3], base[4], 'توثيق ما أنجز وما بقي']
+      : [base[0], base[1], 'Split the task into sequential parts', base[2], base[3], base[4], 'Document done vs remaining work'];
+  }
+  return base;
+}
+
+function buildSystemPrompt(taskKind: TaskKind, language: Language, context: string): string {
+  const langLine = language === 'ar'
+    ? 'أجب بالعربية الفصحى الواضحة وبأسلوب منظم.'
+    : 'Answer in clear structured English.';
+  const kindLine = language === 'ar'
+    ? `نوع المهمة: ${KIND_LABELS[taskKind].ar}.`
+    : `Task kind: ${KIND_LABELS[taskKind].en}.`;
+  const contextLine = context
+    ? (language === 'ar'
+      ? `\n\nسياق المشروع (ذاكرة وملفات — استخدمه ولا تخترع معلومات):\n${context}`
+      : `\n\nProject context (memory and files — use it, do not invent):\n${context}`)
+    : '';
+  return `${langLine}\n${kindLine}${contextLine}`;
+}
+
+export class Orchestrator {
+  constructor(private db: DatabaseSync, private gateway: ModelGateway) {}
+
+  private loadProjectContext(projectId: number | undefined, fileTexts: string[], language: Language): { context: string; sources: string[] } {
+    const sources: string[] = [];
+    const parts: string[] = [];
+    if (projectId) {
+      const memory = this.db
+        .prepare('SELECT kind, key, value FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC LIMIT 20')
+        .all(projectId) as Array<{ kind: string; key: string; value: string }>;
+      for (const m of memory) {
+        parts.push(`[${m.kind}] ${m.key}: ${m.value}`);
+      }
+      if (memory.length > 0) sources.push(language === 'ar' ? `ذاكرة المشروع (${memory.length} مدخلات)` : `Project memory (${memory.length} entries)`);
+    }
+    fileTexts.forEach((t, i) => {
+      if (t.trim()) {
+        parts.push(`[file ${i + 1}]\n${t.slice(0, 8000)}`);
+        sources.push(language === 'ar' ? `ملف مرفوع #${i + 1}` : `Attached file #${i + 1}`);
+      }
+    });
+    return { context: parts.join('\n\n').slice(0, 24000), sources };
+  }
+
+  private validate(goal: string, result: CompletionResult, language: Language): { passed: boolean; checks: string[]; warnings: string[] } {
+    const checks: string[] = [];
+    const warnings: string[] = [];
+    checks.push(language === 'ar' ? 'النتيجة غير فارغة' : 'Non-empty result');
+    const nonEmpty = result.text.trim().length > 0;
+    checks.push(language === 'ar' ? 'الطول مقبول' : 'Acceptable length');
+    if (!nonEmpty) {
+      return { passed: false, checks, warnings: [language === 'ar' ? 'نتيجة فارغة من المزود' : 'Empty provider result'] };
+    }
+    if (result.text.trim().length < 20) {
+      warnings.push(language === 'ar' ? 'النتيجة قصيرة جداً؛ راجعها قبل الاعتماد' : 'Very short result; review before acceptance');
+    }
+    if (language === 'ar') {
+      const arabic = (result.text.match(/[\u0600-\u06FF]/g) || []).length;
+      if (arabic < 10) warnings.push('النتيجة لا تبدو عربية رغم أن الطلب عربي');
+    }
+    if (result.provider === 'nova-local') {
+      warnings.push(language === 'ar' ? 'تم التنفيذ بالمحرك المحلي (بدون مزود خارجي)' : 'Executed with the local engine (no external provider)');
+    }
+    return { passed: warnings.filter((w) => w.includes('فارغة')).length === 0, checks, warnings };
+  }
+
+  async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
+    const goal = input.goal?.trim();
+    if (!goal) throw new HttpError(400, 'Message content is required');
+
+    const language = detectLanguage(goal);
+    const taskKind = classify(goal);
+    const complexity = estimateComplexity(goal);
+    const { context, sources } = this.loadProjectContext(input.projectId, input.fileTexts ?? [], language);
+    const plan: OrchestratorPlan = {
+      taskKind,
+      language,
+      complexity,
+      steps: buildPlanSteps(taskKind, language, complexity),
+      contextSources: sources,
+    };
+
+    let convId = conversationId;
+    if (convId) {
+      const conv = this.db.prepare('SELECT id, user_id, project_id FROM conversations WHERE id = ?').get(convId) as { id: number; user_id: number; project_id: number | null } | undefined;
+      if (!conv || conv.user_id !== userId) throw new HttpError(404, 'Conversation not found');
+    } else {
+      const title = goal.slice(0, 60);
+      const res = this.db
+        .prepare('INSERT INTO conversations (project_id, user_id, title) VALUES (?, ?, ?)')
+        .run(input.projectId ?? null, userId, title);
+      convId = Number(res.lastInsertRowid);
+    }
+
+    this.db
+      .prepare('INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)')
+      .run(convId, 'user', goal);
+
+    const completion = await this.gateway.complete({
+      messages: [
+        { role: 'system', content: buildSystemPrompt(taskKind, language, context) },
+        { role: 'user', content: goal },
+      ],
+      taskKind,
+      language,
+    });
+
+    const validation = this.validate(goal, completion, language);
+
+    const user = this.db.prepare('SELECT credits FROM users WHERE id = ?').get(userId) as { credits: number } | undefined;
+    if (!user) throw new HttpError(401, 'Authentication required');
+    if (user.credits < completion.costCredits) {
+      throw new HttpError(402, 'Insufficient credits for this operation');
+    }
+
+    const msgRes = this.db
+      .prepare(
+        `INSERT INTO messages (conversation_id, role, content, model, provider, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        convId, 'assistant', completion.text, completion.model, completion.provider, taskKind,
+        completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs
+      );
+
+    this.db
+      .prepare(
+        `INSERT INTO usage_events (user_id, provider, model, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(userId, completion.provider, completion.model, taskKind, completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs);
+
+    this.db.prepare('UPDATE users SET credits = credits - ? WHERE id = ?').run(completion.costCredits, userId);
+
+    if (input.projectId) {
+      this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), input.projectId);
+    }
+
+    return {
+      plan,
+      completion,
+      validation,
+      messageId: Number(msgRes.lastInsertRowid),
+      conversationId: convId,
+    };
+  }
+}
