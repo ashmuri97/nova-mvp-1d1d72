@@ -9,10 +9,17 @@ const DEFAULT_DB_PATH = join(process.cwd(), 'data', 'nova.db');
 /**
  * SQLite driver over the unified DataStore interface (Phase 4).
  *
- * This is the fully implemented, CI-tested driver. Repository code sees only
- * the DataStore methods; the two SQLite-specific extras (`prepare` and `raw`)
- * are escape hatches for tests and the migration runner, never for
- * application code.
+ * This is the fully implemented, CI-tested driver. Operations are synchronous
+ * under the hood (node:sqlite) and exposed as already-resolved promises so
+ * the async interface is honored without paying an event-loop hop per row.
+ *
+ * Transaction note: node:sqlite is synchronous, so a fn that only issues
+ * store statements runs entirely between BEGIN and COMMIT — isolation holds.
+ * If fn awaits external work, other statements may interleave; keep
+ * transaction bodies free of awaits (repository code does).
+ *
+ * The two SQLite-specific extras (`prepare` and `raw`) are escape hatches for
+ * tests and the migration runner, never for application code.
  */
 export class SqliteStore implements DataStore {
   readonly dialect = 'sqlite' as const;
@@ -24,31 +31,31 @@ export class SqliteStore implements DataStore {
     this.capabilities = { fts: ftsProbe(db) };
   }
 
-  get<T = Record<string, unknown>>(sql: string, params: unknown[] = []): T | undefined {
+  async get<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T | undefined> {
     return this.db.prepare(sql).get(...(params as SQLInputValue[])) as T | undefined;
   }
 
-  all<T = Record<string, unknown>>(sql: string, params: unknown[] = []): T[] {
+  async all<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
     return this.db.prepare(sql).all(...(params as SQLInputValue[])) as T[];
   }
 
-  run(sql: string, params: unknown[] = []): ExecResult {
+  async run(sql: string, params: unknown[] = []): Promise<ExecResult> {
     return { changes: Number(this.db.prepare(sql).run(...(params as SQLInputValue[])).changes) };
   }
 
-  insert(sql: string, params: unknown[] = []): InsertResult {
+  async insert(sql: string, params: unknown[] = []): Promise<InsertResult> {
     const res = this.db.prepare(sql).run(...(params as SQLInputValue[]));
     return { id: Number(res.lastInsertRowid) };
   }
 
-  exec(sql: string): void {
+  async exec(sql: string): Promise<void> {
     this.db.exec(sql);
   }
 
-  transaction<T>(fn: () => T): T {
+  async transaction<T>(fn: () => T | Promise<T>): Promise<T> {
     this.db.exec('BEGIN');
     try {
-      const out = fn();
+      const out = await fn();
       this.db.exec('COMMIT');
       return out;
     } catch (err) {
