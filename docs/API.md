@@ -230,3 +230,42 @@ Responses carry `plan.tools` (offered names) and, when calls were executed, `too
 ```
 
 Honest limitations: tool execution failures are reported to the model (and in `toolUsage`) instead of throwing; the local engine cannot call tools — when it serves the answer, a warning says so; when the model keeps requesting tools, the loop stops at 3 rounds with a warning; `useTools` on quick chats without a project offers no tools. When both `useTools` and `mme` are set, the tool loop takes precedence. Streaming requests with `useTools` deliver the final text as a single delta, with `toolUsage` on the SSE `done` event.
+
+## Creative Studio: images — Phase 4 (tranche 1)
+
+Image generation through registered media providers. The `ImageGateway` ranks enabled image models per request (quality, then cost), filters by the requested size, retries each model with exponential backoff and falls back down the chain — the same policies as the chat gateway, with one honest difference: **there is no local fallback**. The NOVA local economy engine cannot generate images, so an unconfigured deployment (or one where no provider supports the requested size) answers with a clear `503` instead of fabricating a placeholder.
+
+The provider is OpenAI-compatible (`POST {base}/images/generations`) and is asked for inline `b64_json` bytes; a provider that answers with only a URL fails with a clear error rather than being fetched. Configuration: `NOVA_IMAGE_API_KEY` (falls back to `NOVA_OPENAI_API_KEY` / `OPENAI_API_KEY`), `NOVA_IMAGE_BASE_URL` (falls back to `NOVA_OPENAI_BASE_URL`), `NOVA_IMAGE_MODEL` (default `gpt-image-1`), `NOVA_IMAGE_COST_PER_IMAGE` (default 4 credits).
+
+### POST /api/projects/:id/images
+
+```json
+{ "prompt": "غرفة عمل إبداعية بإضاءة دافئة", "size": "1024x1024" }
+```
+
+`size` is optional and must be one of `1024x1024`, `1024x1792`, `1792x1024` (default `1024x1024`). The prompt is required (≤ 4000 characters) and becomes the artifact name. The response stores the PNG as a project artifact of kind `image` (base64 in the artifact content, with an initial `artifact_versions` row) and records a `usage_events` row (`image_generation`) that feeds the usage summary and budget warnings:
+
+```json
+{
+  "artifact": { "id": 12, "name": "غرفة عمل إبداعية بإضاءة دافئة", "kind": "image", "version": 1, "createdAt": "..." },
+  "imageUrl": "/api/artifacts/12/image",
+  "image": { "provider": "openai-compatible", "model": "gpt-image-1", "size": "1024x1024", "costCredits": 4, "latencyMs": 8123 },
+  "budget": { "scopes": [{ "scope": "user", "limit": null, "spent": 4, "remaining": null }], "warnings": [] }
+}
+```
+
+Errors: `400` (missing/oversized prompt, unsupported size), `404` (project not found or not owned), `503` (no image provider configured / none supports the size).
+
+### GET /api/projects/:id/images
+
+Lists the project's image artifacts without loading their base64 content:
+
+```json
+{ "images": [ { "id": 12, "name": "غرفة عمل إبداعية بإضاءة دافئة", "version": 1, "created_at": "...", "updated_at": "..." } ] }
+```
+
+### GET /api/artifacts/:id/image
+
+Serves the stored PNG bytes of an image artifact (`Content-Type: image/png`, inline disposition, `Cache-Control: no-store`). Requires authentication; like all GET downloads, the session token may be passed as `?token=` so `<img>` tags work without custom headers. Returns `400` when the artifact exists but is not an image, `404` otherwise (including artifacts owned by someone else — existence is not leaked).
+
+Honest limitations: generation only (editing/variations are planned, not implemented); one image per request; flat per-image cost, no token accounting; images live inline in the database as base64 (~1.33× the PNG size — no binary object store yet); the project-scope budget spend still sums chat messages only, so image cost is visible in the user scope and the usage summary; CI tests run against a stub provider — no live media provider is exercised.

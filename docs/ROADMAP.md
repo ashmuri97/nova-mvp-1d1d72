@@ -58,13 +58,17 @@ Known Phase-2 limitations (honest):
 
 - ✅ Embedded Unicode (Arabic-capable) font for PDF export — Amiri Regular 1.002 (SIL OFL, `src/exports/fonts/`) is embedded in every PDF as a CIDFontType2 with Identity-H encoding; Arabic text is shaped via Unicode presentation forms (`src/exports/arabic.ts`), laid out with a simplified run-based bidi algorithm (RTL lines right-aligned), wrapped with real font metrics, and mapped back to Unicode via a ToUnicode CMap. Honest limitations: the full font is embedded (no subsetting, ~431 KB per PDF); shaping is presentation-forms based (Amiri maps 140/144 in cmap; the 4 gaps are unassigned codepoints) — GSUB calligraphic alternates, GPOS mark positioning and kerning are not applied (harakat render as zero-advance overlays); the bidi algorithm is run-based, not full UAX #9; and CI verifies structure (valid xref, embedded stream equals the source font, glyph ids match the cmap) — it does not render pixels, so a first real deployment should eyeball one Arabic export.
 
+## Done — Phase 4 (Creative Studio, tranche 1)
+
+- ✅ Image generation via registered media providers — `src/gateway/image-registry.ts` (`ImageGateway`: a ranked chain per request — quality first, then cost — size-aware filtering, per-model retries with exponential backoff and fallback down the chain) and `src/gateway/image-adapter.ts` (OpenAI-compatible `POST /images/generations` asking for inline `b64_json`, configured via `NOVA_IMAGE_*` env vars falling back to the shared OpenAI settings). Generated images are stored as project artifacts of kind `image` (base64 PNG in the artifact content with an initial `artifact_versions` row), served as PNG bytes at `GET /api/artifacts/:id/image`, listed without their heavy content at `GET /api/projects/:id/images`, and recorded as `usage_events` rows (`image_generation`) so the existing usage summary and budget warnings cover them; the web client gained an images tab (prompt, size, gallery with previews and downloads). Honest limitations: **no local fallback** — the local economy engine cannot draw, so an unconfigured deployment returns a clear 503 instead of fabricating an image; generation only — editing/variations (`/images/edits`) and multi-image batches are not implemented; the cost is a flat per-image value (`NOVA_IMAGE_COST_PER_IMAGE`, default 4 credits) with no token accounting; images live inline in the database as base64 (~1.33× the PNG size — no binary object store yet); the adapter requires inline `b64_json` and does not fetch provider URLs; CI exercises a stub provider — no live media provider is called anywhere; and the project-scope budget spend still sums chat messages only (image cost is visible in the user scope and the usage summary).
+
 ## Next
 
-(nothing blocked — Phase 4 Creative Studio is next)
+(nothing blocked — remaining Creative Studio items: branding kit per project, presentations/infographic templates, then image editing)
 
 ## Phase 4 — Creative Studio
 
-- Image generation/editing via registered media providers
+- ✅ Image generation via registered media providers (tranche 1 above; editing planned next)
 - Branding kit per project (colors, fonts, assets) feeding design prompts
 - Presentations and infographic templates
 

@@ -16,7 +16,7 @@ Version 0.2 — updated through the data-layer unification (repository code on t
 ├────────────────────────────────────────────────────┤
 │  Routes (src/routes/routes.ts)                     │
 │  auth · projects · memory · files · chat · usage   │
-│  artifacts · search · tools · budgets              │
+│  artifacts · search · tools · budgets · images     │
 ├────────────────────────────────────────────────────┤
 │  Orchestrator (src/orchestrator/)                  │
 │  understand → plan → execute → validate → deliver  │
@@ -24,7 +24,12 @@ Version 0.2 — updated through the data-layer unification (repository code on t
 │  Model Gateway (src/gateway/)                      │
 │  registry · routing policy · adapters · fallback   │
 │  ├─ OpenAI-compatible adapter (env-configured)     │
+│  ├─ ImageGateway (image-registry.ts · media)       │
+│  │   ranked chain · retries · no local fallback    │
 │  └─ NOVA Local Economy Engine (always available)   │
+├────────────────────────────────────────────────────┤
+│  Creative services (src/creative/images.ts)       │
+│  image generation → "image" artifacts + usage      │
 ├────────────────────────────────────────────────────┤
 │  Data layer (src/store/ — unified DataStore)        │
 │  types.ts (interface) · sqlite.ts (driver)         │
@@ -53,6 +58,7 @@ Version 0.2 — updated through the data-layer unification (repository code on t
 - **ADR-004 Memory is structured rows, not a text blob.** Typed entries (`decision|requirement|preference|fact|issue`) with upsert semantics, user-editable and deletable — satisfying the "viewable, editable, deletable" memory requirement.
 - **ADR-005 Sessions in the database, not JWTs.** Server-side revocation (logout), expiry cleanup, no secret rotation problem in this phase.
 - **ADR-006 Amiri (SIL OFL) embedded in the PDF exporter.** The zero-dependency PDF writer embeds the full Amiri Regular TTF (carried as a base64 source constant in `src/exports/fonts/`, license alongside) as CIDFontType2/Identity-H; Arabic shaping uses presentation forms (Amiri maps them in cmap) and a run-based bidi layout (`src/exports/arabic.ts`), avoiding a GSUB/GPOS shaper while keeping honest limits documented in API.md (no subsetting, no calligraphic alternates, no full UAX #9).
+- **ADR-007 Image generation is a separate media gateway with no local fallback.** Unlike chat (ADR-003), the local economy engine cannot generate images, so the `ImageGateway` (`src/gateway/image-registry.ts`) deliberately registers no guaranteed fallback: an unconfigured deployment answers the image endpoints with an honest 503 rather than fabricating a placeholder. Media providers are ranked per request (quality, then cost), filtered by the requested size, retried with exponential backoff and fallen back down the chain — the chat gateway's policies. Generated images are stored as project artifacts of kind `image` (base64 PNG inline in the artifact content, both drivers carry it in TEXT) and accounted as `usage_events` rows (`image_generation`), so usage summaries and budget warnings need no special case.
 
 ## Data model
 
