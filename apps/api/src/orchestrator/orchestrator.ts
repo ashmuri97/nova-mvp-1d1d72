@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ModelGateway } from '../gateway/registry.js';
-import { CompletionResult, TaskKind } from '../gateway/types.js';
+import { CompletionResult, ResponseFormat, RoutingProfile, TaskKind } from '../gateway/types.js';
+import { extractJson } from '../gateway/util.js';
 import { StreamCallback } from '../gateway/streaming.js';
 import { detectLanguage, Language } from '../language.js';
 import { HttpError } from '../router.js';
@@ -31,12 +32,17 @@ export interface OrchestratorContextInput {
   goal: string;
   projectId?: number;
   fileTexts?: string[];
+  /** Ask for structured JSON output (validated after completion). */
+  responseFormat?: ResponseFormat;
+  /** Routing profile override; derived from complexity when omitted. */
+  profile?: RoutingProfile;
 }
 
 export interface OrchestratorPlan {
   taskKind: TaskKind;
   language: Language;
   complexity: 'simple' | 'standard' | 'deep';
+  profile: RoutingProfile;
   steps: string[];
   contextSources: string[];
 }
@@ -107,6 +113,13 @@ function buildSystemPrompt(taskKind: TaskKind, language: Language, context: stri
   return `${langLine}\n${kindLine}${contextLine}`;
 }
 
+/** Routing profile derived from the planned complexity (Phase 3). */
+function profileFor(complexity: OrchestratorPlan['complexity']): RoutingProfile {
+  if (complexity === 'deep') return 'quality';
+  if (complexity === 'simple') return 'economy';
+  return 'balanced';
+}
+
 export class Orchestrator {
   constructor(private db: DatabaseSync, private gateway: ModelGateway) {}
 
@@ -131,7 +144,7 @@ export class Orchestrator {
     return { context: parts.join('\n\n').slice(0, 24000), sources };
   }
 
-  private validate(goal: string, result: CompletionResult, language: Language): { passed: boolean; checks: string[]; warnings: string[] } {
+  private validate(goal: string, result: CompletionResult, language: Language, responseFormat: ResponseFormat = 'text'): { passed: boolean; checks: string[]; warnings: string[] } {
     const checks: string[] = [];
     const warnings: string[] = [];
     checks.push(language === 'ar' ? 'النتيجة غير فارغة' : 'Non-empty result');
@@ -139,6 +152,16 @@ export class Orchestrator {
     checks.push(language === 'ar' ? 'الطول مقبول' : 'Acceptable length');
     if (!nonEmpty) {
       return { passed: false, checks, warnings: [language === 'ar' ? 'نتيجة فارغة من المزود' : 'Empty provider result'] };
+    }
+    let jsonOk = true;
+    if (responseFormat === 'json') {
+      const parsed = extractJson(result.text);
+      if (parsed === undefined) {
+        jsonOk = false;
+        warnings.push(language === 'ar' ? 'المخرجات ليست بصيغة JSON صالحة' : 'Output is not valid JSON');
+      } else {
+        checks.push(language === 'ar' ? 'JSON صالح' : 'Valid JSON');
+      }
     }
     if (result.text.trim().length < 20) {
       warnings.push(language === 'ar' ? 'النتيجة قصيرة جداً؛ راجعها قبل الاعتماد' : 'Very short result; review before acceptance');
@@ -150,7 +173,7 @@ export class Orchestrator {
     if (result.provider === 'nova-local') {
       warnings.push(language === 'ar' ? 'تم التنفيذ بالمحرك المحلي (بدون مزود خارجي)' : 'Executed with the local engine (no external provider)');
     }
-    return { passed: warnings.filter((w) => w.includes('فارغة')).length === 0, checks, warnings };
+    return { passed: jsonOk && warnings.filter((w) => w.includes('فارغة')).length === 0, checks, warnings };
   }
 
   private prepareRun(
@@ -164,11 +187,13 @@ export class Orchestrator {
     const language = detectLanguage(goal);
     const taskKind = classify(goal);
     const complexity = estimateComplexity(goal);
+    const profile = input.profile ?? profileFor(complexity);
     const { context, sources } = this.loadProjectContext(input.projectId, input.fileTexts ?? [], language);
     const plan: OrchestratorPlan = {
       taskKind,
       language,
       complexity,
+      profile,
       steps: buildPlanSteps(taskKind, language, complexity),
       contextSources: sources,
     };
@@ -233,17 +258,22 @@ export class Orchestrator {
 
   async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
     const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
+    const responseFormat = input.responseFormat ?? 'text';
 
-    const completion = await this.gateway.complete({
-      messages: [
-        { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
-        { role: 'user', content: goal },
-      ],
-      taskKind: plan.taskKind,
-      language: plan.language,
-    });
+    const completion = await this.gateway.complete(
+      {
+        messages: [
+          { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
+          { role: 'user', content: goal },
+        ],
+        taskKind: plan.taskKind,
+        language: plan.language,
+        responseFormat,
+      },
+      { profile: plan.profile }
+    );
 
-    const validation = this.validate(goal, completion, plan.language);
+    const validation = this.validate(goal, completion, plan.language, responseFormat);
     const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
 
     return { plan, completion, validation, messageId, conversationId: convId };
@@ -260,6 +290,7 @@ export class Orchestrator {
     onDelta: StreamCallback
   ): Promise<OrchestratorResult> {
     const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
+    const responseFormat = input.responseFormat ?? 'text';
 
     const completion = await this.gateway.completeStream(
       {
@@ -269,11 +300,13 @@ export class Orchestrator {
         ],
         taskKind: plan.taskKind,
         language: plan.language,
+        responseFormat,
       },
-      onDelta
+      onDelta,
+      { profile: plan.profile }
     );
 
-    const validation = this.validate(goal, completion, plan.language);
+    const validation = this.validate(goal, completion, plan.language, responseFormat);
     const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
 
     return { plan, completion, validation, messageId, conversationId: convId };

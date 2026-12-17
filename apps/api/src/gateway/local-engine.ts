@@ -211,7 +211,19 @@ export function runLocalEngine(req: CompletionRequest): CompletionResult {
   }
 
   const lang = req.language === 'ar' ? 'ar' : 'en';
-  text += '\n\n' + (lang === 'ar' ? LOCAL_NOTICE_AR : LOCAL_NOTICE_EN);
+  const notice = lang === 'ar' ? LOCAL_NOTICE_AR : LOCAL_NOTICE_EN;
+  if (req.responseFormat === 'json') {
+    // Structured output (Phase 3): wrap the generated content in a valid JSON
+    // envelope instead of appending the notice to the text.
+    text = JSON.stringify({
+      taskKind: req.taskKind,
+      language: req.language,
+      output: text,
+      notice,
+    });
+  } else {
+    text += '\n\n' + notice;
+  }
 
   const tokensIn = req.messages.reduce((acc, m) => acc + estimateTokens(m.content), 0);
   const tokensOut = estimateTokens(text);
@@ -252,6 +264,12 @@ export function createLocalModel(): ModelInfo {
     costPer1kOut: 0,
     languages: ['ar', 'en', 'other'],
     isEnabled: () => true,
+    healthCheck: async () => ({
+      ok: true,
+      latencyMs: 0,
+      detail: 'Local engine is always available',
+      checkedAt: new Date().toISOString(),
+    }),
     complete: async (req) => runLocalEngine(req),
     stream: async (req, onDelta) => streamLocalEngine(req, onDelta),
   };

@@ -16,11 +16,24 @@ export interface ChatMessage {
   content: string;
 }
 
+/** How a completion should be formatted. */
+export type ResponseFormat = 'text' | 'json';
+
+/**
+ * Routing profile used to weight model selection:
+ * quality — best output quality, cost is secondary.
+ * balanced — the previous default weighting.
+ * economy — cheapest capable model first (legacy preferCost behavior).
+ */
+export type RoutingProfile = 'quality' | 'balanced' | 'economy';
+
 export interface CompletionRequest {
   messages: ChatMessage[];
   taskKind: TaskKind;
   language: Language;
   maxTokens?: number;
+  /** Ask capable providers for structured JSON output. */
+  responseFormat?: ResponseFormat;
 }
 
 export interface CompletionResult {
@@ -31,6 +44,14 @@ export interface CompletionResult {
   tokensOut: number;
   costCredits: number;
   latencyMs: number;
+}
+
+/** Result of a provider health probe (GET /api/models/health). */
+export interface HealthStatus {
+  ok: boolean;
+  latencyMs: number;
+  detail?: string;
+  checkedAt: string;
 }
 
 export interface ModelInfo {
@@ -54,6 +75,11 @@ export interface ModelInfo {
    * completeStream() delivers the complete() result as a single delta.
    */
   stream?: (req: CompletionRequest, onDelta: (delta: string) => void) => Promise<CompletionResult>;
+  /**
+   * Optional provider health probe for /api/models/health. Models without a
+   * probe are reported from their enabled state.
+   */
+  healthCheck?: () => Promise<HealthStatus>;
 }
 
 export interface ModelDescriptor {

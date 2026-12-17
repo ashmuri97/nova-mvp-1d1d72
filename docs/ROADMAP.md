@@ -27,10 +27,18 @@ Known Phase-2 limitations (honest):
 - PDF export uses the PDF core Helvetica font, so non-Latin (Arabic) text is sanitized to Latin-1; DOCX/XLSX/MD exports keep full Unicode. An embedded Unicode font is planned.
 - The Postgres adapter ships schema + connection factory; repository code still targets the SQLite interface (unified in Phase 3).
 
-## Next — Phase 3 (Model Gateway expansion)
+## Done — Phase 3 (Model Gateway expansion, tranche 1)
 
-- Provider health checks, retries with backoff, streaming, structured outputs, tool calling
-- Per-task routing profiles + Multi-Model Evaluation for important tasks
+- ✅ Provider health checks — `GET /api/models/health` probes every registered model in parallel (OpenAI-compatible `GET /models` with 5s timeout; local engine always healthy; unprobed models report enabled state)
+- ✅ Retries with exponential backoff — per-model retries (default 1, 400 ms base, jitter) before falling back down the ranked chain; configurable via `NOVA_MAX_RETRIES`
+- ✅ Structured outputs (JSON) — `responseFormat: "json"` chat option; `response_format: json_object` for capable providers, JSON envelope from the local engine, orchestrator-side JSON validation in the pipeline
+- ✅ Per-task routing profiles — `profile` ∈ quality/balanced/economy on chat requests and in the gateway; complexity-derived defaults (simple → economy, standard → balanced, deep → quality); `preferCost` preserved as the economy profile
+- ✅ Phase-3 tranche-1 test suite (extractJson, profile ordering, retry/backoff, health aggregation, JSON envelope + validation, HTTP health endpoint)
+
+## Next — Phase 3 (continued)
+
+- Tool calling (function calling) in the gateway and orchestrator
+- Multi-Model Evaluation for important tasks (run several models, score, pick best)
 - Cost budgets per user/project with warnings before expensive operations
 - Repository unification over the SQLite/Postgres data layer + real migrations
 - Embedded Unicode (Arabic-capable) font for PDF export

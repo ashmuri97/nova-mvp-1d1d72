@@ -1,4 +1,4 @@
-# NOVA AI STUDIO — API Reference (Phase 2)
+# NOVA AI STUDIO — API Reference (Phase 3)
 
 Base URL: `http://127.0.0.1:8787` — JSON bodies, UTF-8.
 Auth: `Authorization: Bearer <token>` from register/login.
@@ -44,8 +44,8 @@ Download/export endpoints also accept `?token=<token>` as a query parameter (GET
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/projects/:id/chat` | `{message, conversationId?, fileIds?}` — full orchestrator pipeline; project memory + files auto-included as context |
-| POST | `/api/chat` | quick chat without a project |
+| POST | `/api/projects/:id/chat` | `{message, conversationId?, fileIds?, responseFormat?, profile?}` — full orchestrator pipeline; project memory + files auto-included as context |
+| POST | `/api/chat` | quick chat without a project; same options |
 | POST | `/api/projects/:id/chat/stream` | **SSE streaming** variant of the pipeline (delta/done/error events) |
 | POST | `/api/chat/stream` | **SSE streaming** quick chat |
 | GET | `/api/projects/:id/conversations` | list |
@@ -55,12 +55,13 @@ Chat response shape:
 
 ```json
 {
-  "plan": { "taskKind": "planning", "language": "ar", "complexity": "standard",
+  "plan": { "taskKind": "planning", "language": "ar", "complexity": "standard", "profile": "balanced",
             "steps": ["..."], "contextSources": ["ذاكرة المشروع (2 مدخلات)"] },
   "completion": { "text": "...", "provider": "nova-local", "model": "nova-local-economy-1",
                   "tokensIn": 12, "tokensOut": 210, "costCredits": 0, "latencyMs": 1 },
   "validation": { "passed": true, "checks": ["..."], "warnings": [] },
-  "messageId": 42, "conversationId": 7
+  "messageId": 42,
+  "conversationId": 7
 }
 ```
 
@@ -75,7 +76,6 @@ Chat response shape:
 ## Errors
 
 Non-2xx responses are `{ "error": "<message>" }`. Statuses: 400 validation, 401 unauthenticated, 402 insufficient credits, 404 not-found/ownership, 409 conflict, 413 too large, 500 internal.
-
 
 ## Knowledge search (FTS5) — Phase 2
 
@@ -102,3 +102,44 @@ Export notes: DOCX and XLSX are valid OOXML packages built by a zero-dependency 
 ## Storage backends — Phase 2
 
 Default storage is SQLite (`node:sqlite`) with WAL. `NOVA_DB_DRIVER=postgres` selects the PostgreSQL adapter (`src/store/postgres.ts`): it loads `pg` lazily (`npm i pg` in `apps/api` for Postgres deployments only) and applies an equivalent schema. SQLite remains the default and the fully tested path in Phase 2.
+
+## Model Gateway expansion — Phase 3 (tranche 1)
+
+### Provider health checks
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/models/health` | probes every registered model in parallel; auth required |
+
+Response:
+
+```json
+{
+  "models": [
+    { "id": "gpt-4o-mini", "displayName": "External LLM (OpenAI-compatible)", "provider": "openai-compatible",
+      "enabled": true, "health": { "ok": true, "latencyMs": 240, "detail": "HTTP 200", "checkedAt": "..." } },
+    { "id": "nova-local-economy-1", "displayName": "NOVA Local Economy Engine", "provider": "nova-local",
+      "enabled": true, "health": { "ok": true, "latencyMs": 0, "detail": "Local engine is always available", "checkedAt": "..." } }
+  ]
+}
+```
+
+OpenAI-compatible providers are probed with `GET <baseUrl>/models` (5s timeout). Models without a probe report their enabled state. The local engine is always healthy.
+
+### Retries with backoff
+
+Before falling back to the next model in the ranked chain, the gateway retries a failing provider with exponential backoff (default 1 retry per model, 400 ms base, ±25% jitter). Configure globally with `NOVA_MAX_RETRIES` (e.g. `NOVA_MAX_RETRIES=3`). The local engine stays the guaranteed final fallback.
+
+### Structured outputs (JSON)
+
+Chat requests accept `"responseFormat": "json"`. Capable providers receive `response_format: {type: "json_object"}`; the local engine wraps its answer in a JSON envelope `{taskKind, language, output, notice}`. The orchestrator validates the response: valid JSON adds a check ("JSON صالح"), invalid JSON fails validation with a warning.
+
+### Per-task routing profiles
+
+Chat requests accept `"profile"` ∈ `quality` / `balanced` / `economy`:
+
+- `quality` — ranks output quality first (cost penalty low)
+- `balanced` — default weighting (identical to previous behavior)
+- `economy` — cheapest capable model first (identical to the legacy `preferCost` behavior)
+
+When omitted, the orchestrator derives the profile from task complexity: simple → `economy`, standard → `balanced`, deep → `quality`. The chosen profile is returned in the response `plan.profile`.

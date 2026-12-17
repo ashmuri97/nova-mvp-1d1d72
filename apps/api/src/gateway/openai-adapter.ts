@@ -1,4 +1,4 @@
-import { CompletionRequest, CompletionResult, ModelInfo } from './types.js';
+import { CompletionRequest, CompletionResult, HealthStatus, ModelInfo } from './types.js';
 import { estimateTokens } from './util.js';
 import { StreamCallback } from './streaming.js';
 
@@ -8,7 +8,8 @@ import { StreamCallback } from './streaming.js';
  * model id are configurable so any compatible gateway can be registered
  * (self-hosted vLLM, Ollama OpenAI endpoint, commercial providers, ...).
  *
- * Implements both complete() and streaming stream() (SSE).
+ * Implements complete(), streaming stream() (SSE) and a healthCheck() probe
+ * (GET /models with a 5s timeout) for GET /api/models/health.
  */
 export function createOpenAiCompatibleModel(config: {
   providerId: string;
@@ -43,6 +44,32 @@ export function createOpenAiCompatibleModel(config: {
     costPer1kOut: config.costPer1kOut,
     languages: ['ar', 'en', 'other'],
     isEnabled: () => apiKey.length > 0,
+    healthCheck: async (): Promise<HealthStatus> => {
+      const started = Date.now();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5_000);
+      try {
+        const res = await fetch(`${baseUrl}/models`, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: controller.signal,
+        });
+        return {
+          ok: res.ok,
+          latencyMs: Date.now() - started,
+          detail: `HTTP ${res.status}`,
+          checkedAt: new Date().toISOString(),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - started,
+          detail: err instanceof Error ? err.message : String(err),
+          checkedAt: new Date().toISOString(),
+        };
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
     async complete(req: CompletionRequest): Promise<CompletionResult> {
       const started = Date.now();
       const tokensIn = req.messages.reduce((acc, m) => acc + estimateTokens(m.content), 0);
@@ -59,6 +86,7 @@ export function createOpenAiCompatibleModel(config: {
             model: config.modelId,
             messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
             max_tokens: req.maxTokens ?? 2048,
+            ...(req.responseFormat === 'json' ? { response_format: { type: 'json_object' } } : {}),
           }),
           signal: controller.signal,
         });
@@ -103,6 +131,7 @@ export function createOpenAiCompatibleModel(config: {
             messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
             max_tokens: req.maxTokens ?? 2048,
             stream: true,
+            ...(req.responseFormat === 'json' ? { response_format: { type: 'json_object' } } : {}),
           }),
           signal: controller.signal,
         });
