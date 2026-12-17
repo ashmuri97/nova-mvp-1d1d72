@@ -1,4 +1,4 @@
-# NOVA AI STUDIO — API Reference (Phase 3)
+# NOVA AI STUDIO — API Reference (through the unified data layer)
 
 Base URL: `http://127.0.0.1:8787` — JSON bodies, UTF-8.
 Auth: `Authorization: Bearer <token>` from register/login.
@@ -100,9 +100,37 @@ Backed by SQLite FTS5 with BM25 ranking (unicode61 tokenizer; Arabic and Latin s
 
 Export notes: DOCX and XLSX are valid OOXML packages built by a zero-dependency ZIP writer; PDF uses the PDF 1.4 core Helvetica font, which covers Latin scripts only in this phase (non-Latin characters are sanitized; Arabic-capable embedded fonts are planned). DOCX/XLSX/MD exports keep full Unicode.
 
-## Storage backends — Phase 2
+## Storage backends — Phase 2, unified in the data-layer tranche
 
-Default storage is SQLite (`node:sqlite`) with WAL. `NOVA_DB_DRIVER=postgres` selects the PostgreSQL adapter (`src/store/postgres.ts`): it loads `pg` lazily (`npm i pg` in `apps/api` for Postgres deployments only) and applies an equivalent schema. SQLite remains the default and the fully tested path in Phase 2.
+Default storage is SQLite (`node:sqlite`) with WAL, served through the dialect-neutral `DataStore` interface (`src/store/types.ts`) — repository code (auth, budgets, search, tools, artifacts, routes, orchestrator) never imports a driver directly. `NOVA_DB_DRIVER=postgres` selects the PostgreSQL adapter (`src/store/postgres.ts`): it loads `pg` lazily (`npm i pg` in `apps/api` for Postgres deployments only). Since the data-layer unification, both dialects are driven by the same ordered migration registry (`src/store/migrations.ts`): pending migrations apply in order, each inside its own transaction, and every applied version is recorded in a `schema_migrations` ledger; databases created before the ledger converge safely as no-ops with the ledger back-filling.
+
+Honest status: SQLite is the fully implemented, CI-tested driver. PostgreSQL ships the complete versioned schema with its own ledger; serving live traffic through it still requires the async `PostgresStore` driver (follow-up tranche — the pg client is async while the current request path is synchronous), and no live Postgres server is exercised in CI.
+
+`GET /api/health` exposes the live schema state:
+
+```json
+{
+  "status": "ok",
+  "time": "2026-12-17T14:20:00.000Z",
+  "db": {
+    "driver": "sqlite",
+    "capabilities": { "fts": true },
+    "migrations": {
+      "applied": [
+        { "version": 1, "name": "base-schema" },
+        { "version": 2, "name": "artifact-versioning" },
+        { "version": 3, "name": "knowledge-fts" },
+        { "version": 4, "name": "cost-budgets" }
+      ],
+      "pending": [],
+      "latest": 4,
+      "upToDate": true
+    }
+  }
+}
+```
+
+`applied_at` timestamps exist per ledger row and are returned by the internal `migrationStatus()`; the HTTP view lists versions and names.
 
 ## Model Gateway expansion — Phase 3 (tranche 1)
 

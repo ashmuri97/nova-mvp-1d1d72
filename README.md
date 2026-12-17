@@ -4,7 +4,7 @@
 
 NOVA AI STUDIO is a unified AI workspace: users express an outcome in natural language, and the platform understands, plans, routes the task to the best available model, executes, validates, and delivers — while keeping the project context (memory, files, decisions) persistent and editable.
 
-This repository contains the **Phase-1 foundation (MVP core)** built per the master engineering directive: a working modular monolith, not a mockup.
+This repository contains the working platform built per the master engineering directive in verified phases — foundation, productivity (artifacts, exports, streaming, search), model-gateway expansion (health checks, retries, JSON mode, profiles, budgets, MME, tool calling), and the unified data layer with real migrations. A working modular monolith, not a mockup.
 
 ## What actually works (verified by tests)
 
@@ -14,8 +14,15 @@ This repository contains the **Phase-1 foundation (MVP core)** built per the mas
 - **Files** — upload (base64, ≤ 8 MB), MIME detection, text extraction for text/CSV/JSON and best-effort PDF text, stored per project and automatically used as context.
 - **AI Chat with the full orchestrator pipeline** — language detection (Arabic-first), task classification, complexity estimate, an explicit execution plan, context assembly (memory + files), model execution, output validation (non-empty, language consistency, provider warnings), persistence, usage & cost accounting.
 - **Model Gateway** — provider/model registry, capability-based routing ranked by quality / speed / cost / language, a fallback chain, and a built-in **NOVA Local Economy Engine** that keeps the platform fully usable offline with zero cost. Any OpenAI-compatible endpoint can be registered via environment variables.
+- **Streaming (SSE)** — real token streaming for capable providers, single-delta fallback otherwise, same pipeline and persistence.
+- **Artifacts & exports** — save any chat reply as a versioned artifact, add versions, and export as Markdown / DOCX / XLSX / PDF (zero-dependency writers).
+- **Knowledge search** — full-text search (FTS5 + BM25, Arabic and Latin) across project files and memory, with a portable LIKE fallback.
+- **Gateway expansion** — provider health checks, retries with exponential backoff, structured JSON outputs, per-task routing profiles (quality/balanced/economy).
+- **Cost budgets & Multi-Model Evaluation** — soft budgets per user/project with pre/post warnings, and `mme` running the top-3 external models in parallel scored by a deterministic heuristic.
+- **Tool calling** — `useTools` offers four server-side project tools (knowledge search, memory list, file list, file read) executed by the orchestrator in a bounded model → tools → model loop.
+- **Unified data layer** — repository code targets the dialect-neutral `DataStore` interface; SQLite driver fully tested; **real migrations**: one ordered registry for both dialects, a `schema_migrations` ledger, transactional pending-only application, and safe convergence of pre-existing databases. `GET /api/health` reports the live schema state.
 - **Usage transparency** — per-call records: provider, model, tokens, credits, latency; user-visible summaries and a credits balance.
-- **Web client** — Arabic-first RTL (English LTR included), dark/light themes with the NOVA design tokens, landing page, auth, dashboard, project workspace (chat / files / memory / history / usage). Every button calls a real API endpoint — no decorative UI.
+- **Web client** — Arabic-first RTL (English LTR included), dark/light themes with the NOVA design tokens, landing page, auth, dashboard, project workspace (chat / files / memory / history / artifacts / usage). Every button calls a real API endpoint — no decorative UI.
 
 ## Stack
 
@@ -34,7 +41,7 @@ Copy `.env.example` to `.env` and adjust (DB path, port, optional OpenAI-compati
 Run the test suite:
 
 ```bash
-npm test           # 23 unit + integration tests
+npm test           # 76 unit + integration tests
 ```
 
 ## Documentation
@@ -48,6 +55,8 @@ npm test           # 23 unit + integration tests
 ## Honest limitations (not yet built)
 
 Creative studio, coding sandbox, agents/automation, video/audio, integrations, billing, admin console, MFA, and multi-tenant organizations are **not** implemented in this phase — see ROADMAP. The local engine is deterministic and labeled as such in its outputs; it does not pretend to be a large language model.
+
+Also honest, at the data/export level: PDF export still uses the core Helvetica font (Arabic text is sanitized until an embedded Unicode font lands — waiting on a font file); and PostgreSQL ships the versioned schema but live Postgres traffic still needs the async PostgresStore driver (SQLite is the fully tested driver).
 
 ## License
 
