@@ -17,11 +17,12 @@ Version 0.2 — updated through the data-layer unification (repository code on t
 │  Routes (src/routes/routes.ts)                     │
 │  auth · projects · memory · files · chat · usage   │
 │  artifacts · search · tools · budgets · images     │
-│  branding · decks · code                           │
+│  branding · decks · code · analysis                │
 ├────────────────────────────────────────────────────┤
 │  Development Studio (src/devstudio/)               │
 │  sandbox.ts (isolated vm runs, caps)               │
-│  service.ts → code_execution (cost 0) + audit      │
+│  service.ts → code_execution (cost 0) + audit     │
+│  analysis.ts → repository_analysis + artifact      │
 ├────────────────────────────────────────────────────┤
 │  Orchestrator (src/orchestrator/)                  │
 │  understand → plan → execute → validate → deliver  │
@@ -94,3 +95,4 @@ Data-layer portability contract (repository code): positional `?` placeholders, 
 ## Design system tokens
 
 `#10131C` Deep Intelligence (dark canvas) · `#6F63F6` Nova Violet (primary) · `#181E2B` Studio Layer (surfaces) · `#F5F7FA` Light Canvas — defined as CSS variables in `apps/api/public/styles.css` with dark/light switching and RTL/LTR direction switching.
+- **ADR-012 Repository analysis is model-driven over a capped, honestly-counted snapshot — advisory, never fabricated.** Phase 5's analysis service (`src/devstudio/analysis.ts`) treats the project's uploaded files as the repository: `buildRepositorySnapshot()` caps what the model sees (≤ 40 files, ≤ 6 000 chars per file, ≤ 60 000 chars overall) and reports exactly what was included, truncated and skipped — those counts ride the prompt, the report, the audit row and the stored artifact, so a capped analysis can never present itself as complete. The strict JSON-outline prompt (Arabic or English, optional focus question) goes through the chat gateway as `taskKind: analysis` with `responseFormat: json`; `validateAnalysisDocument()` checks the answer structurally (missing summary or a non-object answer → a clear 502 with nothing stored, mirroring the deck and image no-fallback policy) and normalizes the rest to documented caps (trims over-length text, caps the lists, degrades unknown severities to `info`, drops findings without a description instead of inventing content). The validated analysis is stored as an `analysis` artifact with a version row, accounted as `repository_analysis` in `usage_events` plus a `repo.analyze` audit row, and the web client gained an analysis tab (focus box, run, findings/suggestions panel, previous analyses with view). Honest scope: files are seen through their extracted text only (binary fidelity is lost upstream at extraction), the validation checks shape — not the technical accuracy of the findings — and an analysis is advisory prose from a model, labeled as such.
