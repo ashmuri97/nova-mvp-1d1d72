@@ -39,7 +39,7 @@ function snippet(text: string, q: string, max = 220): string {
  * Uses the driver's full-text index (FTS5/BM25 on SQLite) when the store
  * declares the `fts` capability, with a portable LIKE fallback otherwise.
  */
-export function searchProjectKnowledge(db: DataStore, projectId: number, q: string, limit = 20): { engine: 'fts5' | 'like'; hits: SearchHit[] } {
+export async function searchProjectKnowledge(db: DataStore, projectId: number, q: string, limit = 20): Promise<{ engine: 'fts5' | 'like'; hits: SearchHit[] }> {
   const query = q.trim();
   if (!query) return { engine: db.capabilities.fts ? 'fts5' : 'like', hits: [] };
 
@@ -47,7 +47,7 @@ export function searchProjectKnowledge(db: DataStore, projectId: number, q: stri
     const match = toMatchQuery(query);
     if (match) {
       try {
-        const rows = db.all<{ kind: string; ref_id: number; project_id: number; title: string; content: string; score: number }>(
+        const rows = await db.all<{ kind: string; ref_id: number; project_id: number; title: string; content: string; score: number }>(
           'SELECT kind, ref_id, project_id, title, content, bm25(knowledge_fts) AS score FROM knowledge_fts WHERE knowledge_fts MATCH ? AND project_id = ? ORDER BY score LIMIT ?',
           [match, projectId, limit]
         );
@@ -69,11 +69,11 @@ export function searchProjectKnowledge(db: DataStore, projectId: number, q: stri
   }
 
   const like = '%' + query.replace(/[%_]/g, ' ') + '%';
-  const fileRows = db.all<{ id: number; project_id: number; name: string; content_text: string }>(
+  const fileRows = await db.all<{ id: number; project_id: number; name: string; content_text: string }>(
     'SELECT id, project_id, name, content_text FROM files WHERE project_id = ? AND content_text LIKE ? LIMIT ?',
     [projectId, like, limit]
   );
-  const memRows = db.all<{ id: number; project_id: number; kind: string; key: string; value: string }>(
+  const memRows = await db.all<{ id: number; project_id: number; kind: string; key: string; value: string }>(
     'SELECT id, project_id, kind, key, value FROM project_memory WHERE project_id = ? AND (key LIKE ? OR value LIKE ?) LIMIT ?',
     [projectId, like, like, limit]
   );
