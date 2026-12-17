@@ -1,21 +1,57 @@
-import { CompletionRequest, CompletionResult, ModelDescriptor, ModelInfo, TaskKind } from './types.js';
+import { CompletionRequest, CompletionResult, HealthStatus, ModelDescriptor, ModelInfo, RoutingProfile, TaskKind } from './types.js';
 import { createLocalModel } from './local-engine.js';
 import { createOpenAiCompatibleModel } from './openai-adapter.js';
-import { makeDescriptor } from './util.js';
+import { makeDescriptor, PROFILE_WEIGHTS } from './util.js';
 import { Language } from '../language.js';
 import { StreamCallback, isStreamingCapable } from './streaming.js';
+
+/** Options that shape the ranked candidate chain for a completion. */
+export interface RouteOptions {
+  /** Legacy switch: prefer cheaper models (maps to the economy profile). */
+  preferCost?: boolean;
+  /** Phase-3 routing profile. Overrides preferCost when both are given. */
+  profile?: RoutingProfile;
+}
+
+/** Retry policy applied per model before the gateway falls back down the chain. */
+export interface RetryOptions {
+  /** Extra attempts per model after the first failure (default 1). */
+  maxRetries?: number;
+  /** Base delay of the exponential backoff in ms (default 400). */
+  backoffMs?: number;
+  /** Add up to ±25% randomness to each backoff delay (default true). */
+  jitter?: boolean;
+  /** Injectable sleep for tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+function resolveProfile(opts: RouteOptions): RoutingProfile {
+  if (opts.profile) return opts.profile;
+  return opts.preferCost ? 'economy' : 'balanced';
+}
 
 /**
  * Unified Model Gateway.
  *
  * Registers providers/models, routes each task to the best available model by
- * quality, speed, cost, language and availability, and falls back down the
- * ranked list when a provider fails. The local economy engine is always
- * registered last as a guaranteed fallback so the platform stays usable
- * without any external provider.
+ * quality, speed, cost, language and availability, retries transient failures
+ * with exponential backoff, and falls back down the ranked list when a
+ * provider keeps failing. The local economy engine is always registered last
+ * as a guaranteed fallback so the platform stays usable without any external
+ * provider.
  */
 export class ModelGateway {
   private models: ModelInfo[] = [];
+  private retry: Required<Pick<RetryOptions, 'maxRetries' | 'backoffMs' | 'jitter'>> & { sleep: (ms: number) => Promise<void> };
+
+  constructor(options: RetryOptions = {}) {
+    this.retry = {
+      maxRetries: options.maxRetries ?? 1,
+      backoffMs: options.backoffMs ?? 400,
+      jitter: options.jitter ?? true,
+      sleep: options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms))),
+    };
+  }
 
   register(model: ModelInfo): void {
     if (this.models.some((m) => m.id === model.id)) {
@@ -29,16 +65,15 @@ export class ModelGateway {
   }
 
   /** Ranked candidate chain for a task: best score first, always ends with the local engine. */
-  route(taskKind: TaskKind, language: Language, opts: { preferCost?: boolean } = {}): ModelInfo[] {
+  route(taskKind: TaskKind, language: Language, opts: RouteOptions = {}): ModelInfo[] {
+    const weights = PROFILE_WEIGHTS[resolveProfile(opts)];
     const scored = this.models
       .filter((m) => m.isEnabled() && m.id !== 'nova-local-economy-1')
       .filter((m) => m.capabilities.includes(taskKind))
       .filter((m) => m.languages.includes(language) || m.languages.includes('other'))
       .map((m) => {
-        const costPenalty = opts.preferCost
-          ? (m.costPer1kIn + m.costPer1kOut) * 8
-          : (m.costPer1kIn + m.costPer1kOut) * 2;
-        const score = m.quality * 0.55 + m.speed * 0.25 - costPenalty;
+        const costPenalty = (m.costPer1kIn + m.costPer1kOut) * weights.cost;
+        const score = m.quality * weights.quality + m.speed * weights.speed - costPenalty;
         return { m, score };
       });
     scored.sort((a, b) => b.score - a.score);
@@ -48,18 +83,31 @@ export class ModelGateway {
     return chain;
   }
 
-  /** Try candidates in order; returns the first successful completion. */
-  async complete(req: CompletionRequest, opts: { preferCost?: boolean } = {}): Promise<CompletionResult> {
+  /** Wait before the next attempt on the same model (exponential backoff). */
+  private async backoff(attempt: number): Promise<void> {
+    const base = this.retry.backoffMs * 2 ** (attempt - 1);
+    const delay = this.retry.jitter ? base * (0.75 + Math.random() * 0.5) : base;
+    await this.retry.sleep(delay);
+  }
+
+  /** Try candidates in order, retrying each with backoff; returns the first successful completion. */
+  async complete(req: CompletionRequest, opts: RouteOptions = {}): Promise<CompletionResult> {
     const chain = this.route(req.taskKind, req.language, opts);
     if (chain.length === 0) {
       throw new Error(`No enabled model supports task kind: ${req.taskKind}`);
     }
+    const maxAttempts = Math.max(1, this.retry.maxRetries + 1);
     let lastError: unknown = null;
     for (const model of chain) {
-      try {
-        return await model.complete(req);
-      } catch (err) {
-        lastError = err;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          return await model.complete(req);
+        } catch (err) {
+          lastError = err;
+          if (attempt < maxAttempts) {
+            await this.backoff(attempt);
+          }
+        }
       }
     }
     throw new Error(
@@ -69,39 +117,73 @@ export class ModelGateway {
 
   /**
    * Streaming completion: uses the model's native `stream` when available,
-   * otherwise delivers `complete()` as a single delta. Falls back down the
-   * ranked chain on failure, exactly like complete().
+   * otherwise delivers `complete()` as a single delta. Retries and falls back
+   * down the ranked chain on failure, exactly like complete().
    */
   async completeStream(
     req: CompletionRequest,
     onDelta: StreamCallback,
-    opts: { preferCost?: boolean } = {}
+    opts: RouteOptions = {}
   ): Promise<CompletionResult> {
     const chain = this.route(req.taskKind, req.language, opts);
     if (chain.length === 0) {
       throw new Error(`No enabled model supports task kind: ${req.taskKind}`);
     }
+    const maxAttempts = Math.max(1, this.retry.maxRetries + 1);
     let lastError: unknown = null;
     for (const model of chain) {
-      try {
-        if (isStreamingCapable(model)) {
-          return await model.stream(req, onDelta);
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          if (isStreamingCapable(model)) {
+            return await model.stream(req, onDelta);
+          }
+          const result = await model.complete(req);
+          onDelta(result.text);
+          return result;
+        } catch (err) {
+          lastError = err;
+          if (attempt < maxAttempts) {
+            await this.backoff(attempt);
+          }
         }
-        const result = await model.complete(req);
-        onDelta(result.text);
-        return result;
-      } catch (err) {
-        lastError = err;
       }
     }
     throw new Error(
       `All models failed for task ${req.taskKind}: ${lastError instanceof Error ? lastError.message : String(lastError)}`
     );
   }
+
+  /**
+   * Probe every registered model in parallel (Phase 3). Models that do not
+   * implement healthCheck are reported from their enabled state.
+   */
+  async checkHealth(): Promise<Array<{ id: string; displayName: string; provider: string; enabled: boolean; health: HealthStatus }>> {
+    return Promise.all(
+      this.models.map(async (m) => ({
+        id: m.id,
+        displayName: m.displayName,
+        provider: m.id.split('@')[0],
+        enabled: m.isEnabled(),
+        health: m.healthCheck
+          ? await m.healthCheck()
+          : {
+              ok: m.isEnabled(),
+              latencyMs: 0,
+              detail: 'No health probe implemented; reporting enabled state',
+              checkedAt: new Date().toISOString(),
+            },
+      }))
+    );
+  }
 }
 
 export function createDefaultGateway(): ModelGateway {
-  const gateway = new ModelGateway();
+  const envRetries = Number(process.env.NOVA_MAX_RETRIES);
+  const maxRetries =
+    process.env.NOVA_MAX_RETRIES !== undefined && Number.isFinite(envRetries) && envRetries >= 0
+      ? Math.floor(envRetries)
+      : 1;
+  const gateway = new ModelGateway({ maxRetries });
   const external = createOpenAiCompatibleModel({
     providerId: 'openai-compatible',
     modelId: process.env.NOVA_OPENAI_MODEL || 'gpt-4o-mini',
