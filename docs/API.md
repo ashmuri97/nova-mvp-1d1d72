@@ -378,3 +378,34 @@ Deck artifacts of the project without their JSON content (id, name, version, cre
 The rendered PDF (session header or `?token=`). `slides` templates render a title page plus one page per section; `infographic` renders a single flowing page (long content continues onto the next page). The PDF embeds the Amiri Arabic font (same shaping/RTL machinery as the document exporter) and uses the project palette's first valid color as the accent.
 
 Honest limitations: templates are fixed outlines in code; the renderer is a text-based vector layout (headings, rules, bullets, stats) — no charts, icons or images inside the PDF and no PPTX export; a model answer that structurally mismatches the outline fails the whole generation with 502 (over-length content is trimmed to the documented caps instead); CI tests the wire against a stub chat provider — no live provider is exercised.
+
+## Development Studio: sandboxed code runs — Phase 5 (tranche 1)
+
+Execute a JavaScript snippet in an isolated V8 context (`node:vm`) for a project. The context is deliberately nearly empty: the sandbox object has a null prototype and carries only a capturing `console`; node:vm gives the context its own copies of the JS intrinsics. No `process`, `require`, `fetch`, `globalThis.process`, timers, file system or network exist inside — and the classic constructor-chain escape fails because the context's own `Function` cannot see host objects. Execution is synchronous with a hard wall-clock timeout; the script's completion value is returned as the result.
+
+Runs are transient: nothing is stored as an artifact. The run is accounted as a `usage_events` row (`code_execution`, provider `nova-local`, model `sandbox-vm`, cost 0 credits — local execution is free and reported as such) and an `audit_log` row (`code.run`).
+
+### POST /api/projects/:id/code/run
+
+```json
+{ "code": "const sum = [1, 2, 3].reduce((a, b) => a + b, 0); console.log(\"sum:\", sum); sum * 10", "timeoutMs": 1000 }
+```
+
+`code` is required (≤ 64 000 characters); `timeoutMs` is optional (positive integer ≤ 5000, default 2000). Response:
+
+```json
+{
+  "ok": true,
+  "result": "60",
+  "error": null,
+  "logs": [ { "level": "log", "text": "sum: 6" } ],
+  "durationMs": 4,
+  "logsTruncated": false,
+  "limits": { "maxCodeChars": 64000, "defaultTimeoutMs": 2000, "maxTimeoutMs": 5000, "maxLogChars": 65536, "maxResultChars": 65536 },
+  "cost": { "credits": 0, "accountedTaskKind": "code_execution" }
+}
+```
+
+A failing snippet is still a `200` HTTP call — the failure travels honestly in the body: `"ok": false`, `result: null` and `error: { kind, message }` (`SyntaxError` for compile failures, the thrown error's name for runtime throws, `TimeoutError` when the wall clock ran out). `result` is the JSON-serialized completion value (`null` when the script produced none, `[unserializable]` for circular values, truncated and marked when oversized). Errors: `400` (missing/oversized code, invalid `timeoutMs`), `404` (project not found or not owned), `401` (no session).
+
+Honest limitations, stated rather than hidden: node:vm is officially documented as **not a security mechanism** — this design is defense-in-depth against accidents (null-prototype sandbox, context-local intrinsics, no host globals, timeout, output caps), but a sandbox that must resist a hostile, determined adversary needs OS-level isolation (containers/seccomp), which is future work; execution is synchronous only (no timers or event loop in the context, top-level `await` is a syntax error — async code is not claimed); no `stdin`, no `argv`, no environment variables, no file system; runs are transient and not stored as artifacts; the snippet's output caps (64 KB logs, 64 KB result) are enforced with explicit truncation markers.

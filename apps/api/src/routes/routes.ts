@@ -10,6 +10,7 @@ import {
 } from '../artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../search/search.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng, editProjectImage } from '../creative/images.js';
+import { runProjectCode } from '../devstudio/service.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -512,6 +513,18 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
       { artifactId: Number(ctx.params.artifactId), prompt: b.prompt ?? '', size: b.size, promptSuffix },
       language
     );
+  });
+
+  // ---------- Development Studio: sandboxed code runs (Phase 5, tranche 1) ----------
+  // Executes a JavaScript snippet in an isolated V8 context (node:vm) with
+  // hard caps. Honest scope: sync-only, no host access, NOT a container —
+  // see ADR-011 and docs/API.md for the documented residual limits. Runs
+  // are transient (no artifact is stored); cost is 0 and is accounted.
+  router.post('/api/projects/:id/code/run', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { code?: unknown; timeoutMs?: unknown };
+    return runProjectCode(db, user.id, project.id, b);
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------

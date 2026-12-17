@@ -64,6 +64,9 @@ const I18N = {
     decks: 'العروض والإنفوغرافيك', deckTemplates: 'القالب', deckTopic: 'موضوع العرض',
     generateDeck: 'إنشاء العرض', generatingDeck: 'جارٍ إنشاء العرض…', noDecks: 'لا توجد عروض بعد. اختر قالباً واكتب الموضوع وابدأ.',
     deckHint: 'تُولَّد العروض والإنفوغرافيك من قوالب منظمة عبر نموذج المشروع، وتُصدَّر PDF بخط عربي مدمج وبلون الهوية البصرية.',
+    code: 'الكود', codeHint: 'نفّذ مقطع جافاسكربت في سياق معزول بلا وصول للنظام أو الشبكة أو الملفات — تنفيذ متزامن فقط، والجولات غير مخزَّنة.', codePlaceholder: '// اكتب الكود هنا…\nconst sum = [1, 2, 3].reduce((a, b) => a + b, 0);\nconsole.log("المجموع:", sum);\nsum * 10',
+    runCode: 'تشغيل', runningCode: 'جارٍ التشغيل…', codeOutput: 'المخرجات', codeResult: 'النتيجة', codeError: 'خطأ',
+    codeDuration: 'زمن التنفيذ', codeTruncated: 'مخرجات مقتطعة (تجاوزت الحد)', noCodeRun: 'لا توجد نتيجة بعد. اكتب مقطعاً وشغّله.',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -110,6 +113,9 @@ const I18N = {
     decks: 'Decks & infographics', deckTemplates: 'Template', deckTopic: 'Deck topic',
     generateDeck: 'Create deck', generatingDeck: 'Creating the deck…', noDecks: 'No decks yet. Pick a template, write a topic and start.',
     deckHint: 'Decks and infographics are generated from structured templates via the project model, exported as PDF with an embedded Arabic font and your branding palette.',
+    code: 'Code', codeHint: 'Run a JavaScript snippet in an isolated context with no system, network or file access — synchronous execution only; runs are not stored.', codePlaceholder: '// Write code here…\nconst sum = [1, 2, 3].reduce((a, b) => a + b, 0);\nconsole.log("sum:", sum);\nsum * 10',
+    runCode: 'Run', runningCode: 'Running…', codeOutput: 'Output', codeResult: 'Result', codeError: 'Error',
+    codeDuration: 'Duration', codeTruncated: 'Output truncated (exceeded the cap)', noCodeRun: 'No result yet. Write a snippet and run it.',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -126,6 +132,8 @@ const state = {
   branding: null,
   decks: [],
   deckTemplates: [],
+  codeRun: null,
+  codeInput: '',
   messages: [],
   conversationId: null,
   conversations: [],
@@ -213,7 +221,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -401,6 +409,27 @@ async function tabContentHtml() {
                 <button class="btn btn-sm btn-danger" data-del-artifact="${d.id}">${t('deleteFile')}</button>
               </div>
             </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    case 'code': {
+      const run = state.codeRun;
+      return `
+      <div class="card">
+        <h3>${t('code')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('codeHint')}</div>
+        <textarea class="input" id="code-input" rows="10" style="font-family:monospace;direction:ltr;text-align:left" placeholder="${esc(t('codePlaceholder'))}">${esc(state.codeInput || '')}</textarea>
+        <div class="chat-input-row" style="margin-top:8px">
+          <button class="btn btn-primary" id="run-code-btn">${t('runCode')}</button>
+        </div>
+        <div id="code-run-result" style="margin-top:12px">
+          ${!run ? `<div class="empty-state">${t('noCodeRun')}</div>` : `
+          <h4>${t('codeOutput')}</h4>
+          <pre style="background:var(--bg-canvas, #10131C);border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;max-height:220px;overflow:auto;font-size:.8rem">${run.logs.length ? esc(run.logs.map((l) => (l.level === 'error' ? '[error] ' : l.level === 'warn' ? '[warn] ' : '') + l.text).join('\n')) : '—'}</pre>
+          ${run.logsTruncated ? `<div class="badge">${t('codeTruncated')}</div>` : ''}
+          <h4>${run.error ? t('codeError') : t('codeResult')}</h4>
+          ${run.error ? `<pre style="color:#e0785f;border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;font-size:.8rem">${esc(run.error.kind + ': ' + run.error.message)}</pre>` : `<pre style="border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;font-size:.8rem">${esc(run.result === null ? 'undefined' : run.result)}</pre>`}
+          <div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('codeDuration')}: ${run.durationMs}ms</div>`}
         </div>
       </div>`;
     }
@@ -762,6 +791,27 @@ async function applyEditImage(artifactId) {
   }
 }
 
+/* Development Studio (tranche 1): run a snippet in the isolated sandbox.
+   Runs are transient on the server; the client keeps the last report and
+   the editor content in state so re-renders don't lose work. */
+async function runCode() {
+  const codeEl = document.getElementById('code-input');
+  const btn = document.getElementById('run-code-btn');
+  const code = codeEl ? codeEl.value : '';
+  state.codeInput = code;
+  if (!code.trim() || !state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('runningCode'); }
+  try {
+    state.codeRun = await API.post(`/api/projects/${state.project.id}/code/run`, { code });
+    toast(state.codeRun.ok ? t('toastSaved') : t('toastError'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runCode'); }
+    render();
+  }
+}
+
 async function generateDeck() {
   const topicEl = document.getElementById('deck-topic');
   const templateEl = document.getElementById('deck-template');
@@ -1024,6 +1074,10 @@ function wireApp() {
   if (cancelEditBtn) cancelEditBtn.onclick = () => { state.editingImageId = null; render(); };
   const generateDeckBtn = document.getElementById('generate-deck-btn');
   if (generateDeckBtn) generateDeckBtn.onclick = generateDeck;
+  const runCodeBtn = document.getElementById('run-code-btn');
+  if (runCodeBtn) runCodeBtn.onclick = runCode;
+  const codeInputEl = document.getElementById('code-input');
+  if (codeInputEl) codeInputEl.oninput = () => { state.codeInput = codeInputEl.value; };
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

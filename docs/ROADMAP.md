@@ -74,9 +74,13 @@ Known Phase-2 limitations (honest):
 
 - ✅ Image editing — the `ImageGateway` (`src/gateway/image-registry.ts`) gained a separate edit chain: models declare `canEdit` (reported honestly in the descriptors, never assumed), the chain filters by the same size rules and ranks by quality then edit cost (`costPerEdit`, defaulting to the generation cost, env `NOVA_IMAGE_COST_PER_EDIT`), with the same per-model retries and chain fallback as generation. The OpenAI-compatible adapter (`src/gateway/image-adapter.ts`) calls `POST {base}/images/edits` as multipart/form-data — the source PNG rides a file part, `response_format: b64_json` keeps the bytes inline, and the URL-only form fails honestly. `editProjectImage()` (`src/creative/images.ts`) checks ownership and kind on the stored source, applies the same prompt caps as generation, appends the branding style block as guidance, and stores the result as a **new** `image` artifact — editing is non-destructive; the source stays untouched and the linkage is recorded in the version note, the `image.edit` audit row and the report's `source` field. The cost is a `usage_events` row (`image_edit`) with pre/post budget warnings, listed among the regular project images. Route: `POST /api/projects/:id/images/:artifactId/edit`; the web client gallery gained an edit button with an inline prompt box. Honest limitations: prompt-driven edits of the whole image only — no mask uploads, no inpainting regions, no variations endpoint; a generation-only deployment reports a clear 503 for edits and never silently substitutes a fresh generation; flat per-edit cost with no token accounting; CI exercises a stub media provider — no live provider is called anywhere.
 
+## Done — Phase 5 (Development Studio, tranche 1)
+
+- ✅ Code workspace with sandboxed execution — `src/devstudio/sandbox.ts` runs a user-submitted JavaScript snippet in a fresh V8 context (`node:vm`) with hard caps: script ≤ 64 000 chars, wall clock ≤ 5000 ms (default 2000, request-tunable), console capture and serialized result each ≤ 64 KB with explicit truncation markers. The context is nearly empty by construction — a null-prototype sandbox object carrying only a capturing `console`, plus node:vm's own context-local intrinsics — so `process`, `require`, `fetch`, timers, files and network are absent, and the classic constructor-chain escape fails because the context's `Function` cannot see host objects (covered by dedicated tests). `src/devstudio/service.ts` validates the input, records a `usage_events` row (`code_execution`, provider `nova-local`, model `sandbox-vm`, cost 0 — local execution is free and reported as such) and a `code.run` audit row, and stores nothing as an artifact: runs are transient. Route: `POST /api/projects/:id/code/run` (a failing snippet is a 200 with `ok: false` and a structured error — syntax, runtime and timeout kinds); the web client gained a code tab (monospace editor, run button, logs/result/error panel with duration). Honest limitations: node:vm is officially **not a security mechanism** — this is defense-in-depth against accidents, and OS-level isolation (containers/seccomp) is explicitly future work; synchronous execution only (no timers or event loop in the context, top-level `await` is a syntax error — async is not claimed); no stdin/argv/env/file system; runs are not stored.
+
 ## Next
 
-(nothing blocked — Creative Studio is complete; next: Phase 5 — Development Studio)
+(nothing blocked — remaining Development Studio items: repository analysis, test generation, review agent, git integration, then Phase 6)
 
 ## Phase 4 — Creative Studio
 
@@ -86,7 +90,8 @@ Known Phase-2 limitations (honest):
 
 ## Phase 5 — Development Studio
 
-- Code workspace with sandboxed execution (containers), git integration
+- ✅ Code workspace with sandboxed execution (tranche 1 above; node:vm-based isolation — containers not built, honestly)
+- Git integration
 - Repository analysis, test generation, review agent
 
 ## Phase 6 — Agents & Automation
