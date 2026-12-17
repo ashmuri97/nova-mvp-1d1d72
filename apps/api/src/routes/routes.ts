@@ -11,6 +11,7 @@ import { searchProjectKnowledge } from '../search/search.js';
 import { exportDocx } from '../exports/docx.js';
 import { exportXlsx } from '../exports/xlsx.js';
 import { exportPdf } from '../exports/pdf.js';
+import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userSpend, projectSpend } from '../budget.js';
 
 export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
   const router = new Router();
@@ -68,6 +69,21 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
     return getUserById(db, user.id);
   });
 
+  // Phase 3, tranche 2: set the user-level cost budget (soft limit in credits)
+  router.patch('/api/me', (ctx) => {
+    const user = withAuth(ctx);
+    const b = ctx.body as { budgetCredits?: unknown };
+    if (b.budgetCredits === undefined) {
+      throw new HttpError(400, 'budgetCredits is required (non-negative number or null)');
+    }
+    const budget = b.budgetCredits === null ? null : Number(b.budgetCredits);
+    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
+      throw new HttpError(400, 'budgetCredits must be a non-negative number or null');
+    }
+    setUserBudget(db, user.id, budget);
+    return { user: getUserById(db, user.id), budget: getUserBudget(db, user.id) };
+  });
+
   // ---------- models ----------
   router.get('/api/models', (ctx) => {
     withAuth(ctx);
@@ -82,9 +98,9 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
     return { models };
   });
 
-  // Phase 3: optional chat options — structured output + routing profile
-  const parseChatOptions = (b: { responseFormat?: unknown; profile?: unknown }): { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy' } => {
-    const out: { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy' } = {};
+  // Phase 3: optional chat options — structured output, routing profile, MME
+  const parseChatOptions = (b: { responseFormat?: unknown; profile?: unknown; mme?: unknown }): { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy'; mme?: boolean } => {
+    const out: { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy'; mme?: boolean } = {};
     if (b.responseFormat !== undefined) {
       if (b.responseFormat === 'text' || b.responseFormat === 'json') {
         out.responseFormat = b.responseFormat;
@@ -97,6 +113,13 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
         out.profile = b.profile;
       } else {
         throw new HttpError(400, 'profile must be "quality", "balanced" or "economy"');
+      }
+    }
+    if (b.mme !== undefined) {
+      if (typeof b.mme === 'boolean') {
+        out.mme = b.mme;
+      } else {
+        throw new HttpError(400, 'mme must be a boolean');
       }
     }
     return out;
@@ -132,12 +155,19 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
   router.patch('/api/projects/:id', (ctx) => {
     const user = withAuth(ctx);
     const project = getProject(ctx, user.id);
-    const b = ctx.body as { name?: string; description?: string; status?: string };
+    const b = ctx.body as { name?: string; description?: string; status?: string; budgetCredits?: unknown };
     const name = (b.name ?? project.name).trim() || project.name;
     const description = b.description ?? project.description;
     const status = ['active', 'paused', 'archived'].includes(b.status ?? '') ? b.status! : project.status;
     db.prepare('UPDATE projects SET name = ?, description = ?, status = ?, updated_at = ? WHERE id = ?')
       .run(name, description, status, new Date().toISOString(), project.id);
+    if (b.budgetCredits !== undefined) {
+      const budget = b.budgetCredits === null ? null : Number(b.budgetCredits);
+      if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
+        throw new HttpError(400, 'budgetCredits must be a non-negative number or null');
+      }
+      setProjectBudget(db, project.id, budget);
+    }
     return db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
   });
 
@@ -250,7 +280,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
   router.post('/api/projects/:id/chat', async (ctx) => {
     const user = withAuth(ctx);
     const project = getProject(ctx, user.id);
-    const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[]; responseFormat?: unknown; profile?: unknown };
+    const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[]; responseFormat?: unknown; profile?: unknown; mme?: unknown };
     const chatOptions = parseChatOptions(b);
     let fileIds = (b.fileIds ?? []).slice(0, 5);
     if (b.fileIds === undefined) {
@@ -270,7 +300,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
 
   router.post('/api/chat', async (ctx) => {
     const user = withAuth(ctx);
-    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown };
+    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown };
     const chatOptions = parseChatOptions(b);
     const result = await orchestrator.run(user.id, { goal: b.message ?? '', ...chatOptions }, b.conversationId);
     return result;
@@ -308,7 +338,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
         .all(project.id) as Array<{ content_text: string }>;
       fileTexts = projectFiles.map((f) => f.content_text);
     }
-    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown };
+    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown };
     const chatOptions = parseChatOptions(b);
     const goal = (b.message ?? '').trim();
     if (!goal) throw new HttpError(400, 'Message content is required');
@@ -340,6 +370,8 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
           latencyMs: result.completion.latencyMs,
         },
         validation: result.validation,
+        budget: result.budget,
+        evaluation: result.evaluation,
       });
     } catch (err) {
       send('error', { error: err instanceof HttpError ? err.message : 'Streaming failed' });
@@ -441,7 +473,21 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
       .prepare('SELECT task_kind, COUNT(*) AS calls, SUM(cost_credits) AS cost_credits FROM usage_events WHERE user_id = ? GROUP BY task_kind')
       .all(user.id);
     const me = getUserById(db, user.id);
-    return { credits: me.credits, byProvider, byTask };
+    // Phase 3, tranche 2: budget status (user + every project)
+    const projects = db
+      .prepare('SELECT id, name FROM projects WHERE user_id = ? ORDER BY updated_at DESC')
+      .all(user.id) as Array<{ id: number; name: string }>;
+    const userLimit = getUserBudget(db, user.id);
+    const userSpent = userSpend(db, user.id);
+    const budgets = {
+      user: { limit: userLimit, spent: userSpent, remaining: userLimit === null ? null : userLimit - userSpent },
+      projects: projects.map((p) => {
+        const limit = getProjectBudget(db, p.id);
+        const spent = projectSpend(db, p.id);
+        return { id: p.id, name: p.name, limit, spent, remaining: limit === null ? null : limit - spent };
+      }),
+    };
+    return { credits: me.credits, byProvider, byTask, budgets };
   });
 
   return router;
