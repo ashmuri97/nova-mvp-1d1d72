@@ -233,6 +233,7 @@ test('generateProjectImage stores an image artifact with versions, audit and usa
   const audit = await db.get<{ action: string }>(
     'SELECT action FROM audit_log WHERE user_id = ? ORDER BY id DESC', [userId]
   );
+  assert.ok(audit, 'the audit row exists');
   assert.equal(audit.action, 'image.generate');
 
   assert.equal(await userSpend(db, userId), 4, 'the user-level spend includes image generation');

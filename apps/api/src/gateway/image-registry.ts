@@ -1,4 +1,5 @@
 import { createOpenAiImageModel } from './image-adapter.js';
+import type { HealthStatus } from './types.js';
 
 /**
  * Image generation gateway (Phase 4, Creative Studio — tranche 1).
@@ -47,6 +48,8 @@ export interface ImageModelInfo {
   /** Whether the provider is configured and reachable in this deployment. */
   isEnabled: () => boolean;
   generate: (req: ImageRequest) => Promise<ImageResult>;
+  /** Optional provider health probe (same shape as the chat models). */
+  healthCheck?: () => Promise<HealthStatus>;
 }
 
 export interface ImageModelDescriptor {
