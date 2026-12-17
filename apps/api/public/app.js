@@ -72,6 +72,11 @@ const I18N = {
     analysisSummary: 'الملخص', analysisLanguages: 'اللغات', analysisStack: 'التقنيات', analysisFindings: 'الملاحظات', analysisSuggestions: 'الاقتراحات',
     severityInfo: 'ملاحظة', severityWarning: 'تحذير', severityCritical: 'حرج', analysisNoFindings: 'لا ملاحظات',
     analysisContext: 'سياق التحليل', analysisIncluded: 'ملفات مضمّنة', analysisTruncated: 'ملفات مقتطعة', analysisSkipped: 'ملفات متخطاة', previousAnalyses: 'التحليلات السابقة', analysisView: 'عرض',
+    tests: 'توليد الاختبارات', testsHint: 'حالات اختبار يولّدها النموذج وتُنفَّذ فعلياً في ساحة العزل: كل حالة كود مستقل ذاتياً ينسخ المنطق من لقطة الملفات ويؤكد التوقعات — ونتيجة كل حالة صادقة (نجحت/فشلت/خطأ برمجي/مهلة).', testsTarget: 'الملف الهدف', testsWholeRepo: 'كل الملفات (لقطة المستودع)',
+    generateTests: 'توليد الاختبارات', generatingTests: 'جارٍ التوليد…', noTestSuite: 'لا توجد حالات بعد. ارفع ملفات المشروع في تبويب «الملفات» ثم ولّد الاختبارات.',
+    testsNotes: 'ملاحظات', testsCases: 'الحالات', testsExecution: 'التنفيذ', testsRan: 'حالات منفذة', testsOk: 'نجحت', testsFailed: 'فشلت',
+    caseOk: 'نجحت', caseFailed: 'فشلت', caseSyntax: 'خطأ برمجي', caseTimeout: 'انتهت المهلة',
+    previousTestSuites: 'الاختبارات السابقة', testsView: 'عرض',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -126,6 +131,11 @@ const I18N = {
     analysisSummary: 'Summary', analysisLanguages: 'Languages', analysisStack: 'Stack', analysisFindings: 'Findings', analysisSuggestions: 'Suggestions',
     severityInfo: 'info', severityWarning: 'warning', severityCritical: 'critical', analysisNoFindings: 'No findings',
     analysisContext: 'Analysis context', analysisIncluded: 'files included', analysisTruncated: 'files truncated', analysisSkipped: 'files skipped', previousAnalyses: 'Previous analyses', analysisView: 'View',
+    tests: 'Test generation', testsHint: 'Model-written test cases that actually run in the sandbox: every case is a self-contained snippet inlining the logic from the file snapshot and asserting expectations — with an honest per-case outcome (ok / failed / broken / timeout).', testsTarget: 'Target file', testsWholeRepo: 'All files (repository snapshot)',
+    generateTests: 'Generate tests', generatingTests: 'Generating…', noTestSuite: 'No cases yet. Upload project files in the Files tab, then generate tests.',
+    testsNotes: 'Notes', testsCases: 'Cases', testsExecution: 'Execution', testsRan: 'cases run', testsOk: 'ok', testsFailed: 'failed',
+    caseOk: 'ok', caseFailed: 'failed', caseSyntax: 'broken code', caseTimeout: 'timed out',
+    previousTestSuites: 'Previous test suites', testsView: 'View',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -147,6 +157,8 @@ const state = {
   analysisResult: null,
   analysisFocus: '',
   analyses: [],
+  testgenResult: null,
+  testSuites: [],
   messages: [],
   conversationId: null,
   conversations: [],
@@ -234,7 +246,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -490,6 +502,54 @@ async function tabContentHtml() {
               <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
             </div>
             <button class="btn btn-sm btn-primary" data-view-analysis="${x.id}">${t('analysisView')}</button>
+          </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    case 'tests': {
+      const rep = state.testgenResult;
+      const suite = rep ? rep.suite : null;
+      const caseBadge = (c) => c.outcome.ok
+        ? `<span class="badge">${t('caseOk')}</span>`
+        : `<span class="badge" style="color:#e0785f">${c.outcome.error && c.outcome.error.kind === 'SyntaxError' ? t('caseSyntax') : c.outcome.error && c.outcome.error.kind === 'TimeoutError' ? t('caseTimeout') : t('caseFailed')}</span>`;
+      await loadFiles();
+      await loadTestSuites();
+      return `
+      <div class="card">
+        <h3>${t('tests')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('testsHint')}</div>
+        <div class="chat-input-row" style="margin-bottom:8px">
+          <select class="input" id="testgen-target">
+            <option value="">${t('testsWholeRepo')}</option>
+            ${state.files.map((f) => `<option value="${esc(f.name)}" ${rep && rep.suite && rep.suite.target === f.name ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
+          </select>
+          <button class="btn btn-primary" id="generate-tests-btn">${t('generateTests')}</button>
+        </div>
+        <div id="testgen-result" style="margin-top:12px">
+          ${!suite ? `<div class="empty-state">${t('noTestSuite')}</div>` : `
+          ${suite.target ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('testsTarget')}: ${esc(suite.target)}</div>` : ''}
+          ${rep.execution ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('testsExecution')}: ${rep.execution.casesRun} ${t('testsRan')} • ${rep.execution.casesOk} ${t('testsOk')} • ${rep.execution.casesFailed} ${t('testsFailed')}</div>` : ''}
+          ${suite.notes ? `<h4>${t('testsNotes')}</h4><p>${esc(suite.notes)}</p>` : ''}
+          <h4>${t('testsCases')}</h4>
+          ${(suite.cases || []).map((c) => `
+          <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div>${caseBadge(c)} <strong>${esc(c.name)}</strong>
+              <span class="meta" style="color:var(--text-muted);font-size:.78rem">${c.outcome.durationMs}ms</span>
+            </div>
+            <pre style="background:var(--bg-canvas, #10131C);border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;max-height:220px;overflow:auto;font-size:.8rem;margin:0">${esc(c.code)}</pre>
+            ${c.outcome.error ? `<div class="meta" style="color:#e0785f;font-size:.78rem">${esc(c.outcome.error.kind)}: ${esc(c.outcome.error.message)}</div>` : (c.outcome.result !== null ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem;direction:ltr;text-align:left">→ ${esc(c.outcome.result)}</div>` : '')}
+          </div>`).join('')}
+          ${rep.context ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('analysisContext')}: ${rep.context.includedFiles}/${rep.context.totalFiles} ${t('analysisIncluded')} • ${rep.context.truncatedFiles} ${t('analysisTruncated')} • ${rep.context.skippedFiles} ${t('analysisSkipped')}</div>` : ''}
+        `}
+        </div>
+        <h4 style="margin-top:16px">${t('previousTestSuites')}</h4>
+        <div id="testsuites-list">
+          ${state.testSuites.length === 0 ? `<div class="empty-state">—</div>` : state.testSuites.map((x) => `
+          <div class="file-row">
+            <div><strong>${esc(x.name)}</strong>
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
+            </div>
+            <button class="btn btn-sm btn-primary" data-view-suite="${x.id}">${t('testsView')}</button>
           </div>`).join('')}
         </div>
       </div>`;
@@ -919,6 +979,54 @@ async function viewAnalysis(id) {
   }
 }
 
+/* Development Studio (tranche 3): model-driven test generation. Generated
+   cases run in the sandbox server-side; the last report rides state so
+   re-renders keep it, and past suites load from the server. */
+async function loadTestSuites() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/tests`);
+  state.testSuites = data.suites || [];
+}
+
+async function generateTests() {
+  const targetEl = document.getElementById('testgen-target');
+  const btn = document.getElementById('generate-tests-btn');
+  const target = targetEl ? targetEl.value : '';
+  if (!state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('generatingTests'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/tests/generate`, { target: target || undefined });
+    state.testgenResult = { suite: data.suite, context: data.context, execution: data.execution };
+    state.testSuites.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('generateTests'); }
+    render();
+  }
+}
+
+async function viewTestSuite(id) {
+  try {
+    const data = await API.get(`/api/artifacts/${id}`);
+    const content = typeof data.content === 'string' ? data.content : '';
+    const suite = JSON.parse(content);
+    state.testgenResult = {
+      suite,
+      context: suite.files
+        ? { totalFiles: suite.files.total, includedFiles: suite.files.included, truncatedFiles: suite.files.truncated, skippedFiles: suite.files.skipped }
+        : null,
+      execution: suite.cases
+        ? { casesRun: suite.cases.length, casesOk: suite.cases.filter((c) => c.outcome && c.outcome.ok).length, casesFailed: suite.cases.filter((c) => c.outcome && !c.outcome.ok).length }
+        : null,
+    };
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
 async function generateDeck() {
   const topicEl = document.getElementById('deck-topic');
   const templateEl = document.getElementById('deck-template');
@@ -1190,6 +1298,9 @@ function wireApp() {
   const analysisFocusEl = document.getElementById('analysis-focus');
   if (analysisFocusEl) analysisFocusEl.oninput = () => { state.analysisFocus = analysisFocusEl.value; };
   document.querySelectorAll('[data-view-analysis]').forEach((b) => { b.onclick = () => viewAnalysis(Number(b.dataset.viewAnalysis)); });
+  const generateTestsBtn = document.getElementById('generate-tests-btn');
+  if (generateTestsBtn) generateTestsBtn.onclick = generateTests;
+  document.querySelectorAll('[data-view-suite]').forEach((b) => { b.onclick = () => viewTestSuite(Number(b.dataset.viewSuite)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

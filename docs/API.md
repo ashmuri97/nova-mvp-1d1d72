@@ -447,3 +447,44 @@ Lists the project's stored analyses without their JSON content (newest first).
 Errors for both routes: `400` (empty repository — "no files to analyze" — or an oversized `focus`), `401` (no session), `404` (project not found or not owned), `502` (the model's answer did not validate).
 
 Honest limitations, stated rather than hidden: analysis needs a capable external provider — the local economy engine's JSON envelope cannot fill the outline, so an unconfigured deployment answers a clear `502` instead of fabricating an analysis (the same no-fallback policy as decks); the model sees only the capped snapshot — files beyond the count or size budget are skipped and long files are truncated, and those counts ride both the report and the stored artifact, never hidden; files are analyzed through their extracted text only, so binary formats lose fidelity at the extraction step; the structural validation checks the shape of the answer, not the technical accuracy of the findings — the analysis is advisory prose from a model, and it is stored as an artifact the user can read, version and delete like any other.
+
+## Development Studio: test generation — Phase 5 (tranche 3)
+
+Generate a suite of test cases for a project's uploaded files with the configured chat model, then **execute every generated case in the tranche-1 sandbox** and record its outcome honestly. The chat gateway receives the same capped snapshot as repository analysis (≤ 40 files, ≤ 6 000 chars per file, ≤ 60 000 chars overall) plus an optional target file, and is asked for a strict JSON suite of **self-contained** cases: no imports, no top-level await, the logic under test inlined by quoting it from the snapshot, and failures made explicit with `throw`. Each case then runs in the isolated `node:vm` context with a 1-second wall clock, and its outcome is stored per case: ran (`ok: true` with the completion value), failed (threw), broken (`SyntaxError`) or killed (`TimeoutError`). The suite is stored as a project artifact of kind `tests`, accounted as a `usage_events` row (`test_generation`) plus a `tests.generate` audit row; the report carries the budget status like every paid operation.
+
+### POST /api/projects/:id/tests/generate
+
+```json
+{ "target": "calc.ts", "focus": "حالات الحدود" }
+```
+
+`target` is optional (a file name that must belong to the project, ≤ 200 chars; omit it for the whole snapshot); `focus` is optional (≤ 1000 chars). Response:
+
+```json
+{
+  "artifact": { "id": 13, "name": "اختبارات calc.ts", "kind": "tests", "version": 1, "createdAt": "2026-12-18T01:00:00.000Z" },
+  "suite": {
+    "target": "calc.ts",
+    "cases": [ { "name": "جمع صحيح", "code": "function calc(a, b) { return a + b; } if (calc(2, 3) !== 5) throw new Error(\"calc(2,3)\"); 1",
+                 "outcome": { "ok": true, "result": "1", "error": null, "durationMs": 2 } } ],
+    "notes": "الحالتان تنسخان المنطق من اللقطة — الكود مستقل ذاتياً.",
+    "focus": "حالات الحدود",
+    "files": { "total": 3, "included": 3, "truncated": 1, "skipped": 0 },
+    "createdAt": "2026-12-18T01:00:00.000Z"
+  },
+  "context": { "totalFiles": 3, "includedFiles": 3, "truncatedFiles": 1, "skippedFiles": 0 },
+  "execution": { "casesRun": 2, "casesOk": 2, "casesFailed": 0 },
+  "completion": { "provider": "…", "model": "…", "tokensIn": 100, "tokensOut": 400, "costCredits": 0.09, "latencyMs": 900 },
+  "budget": { "scopes": { "…": "…" }, "warnings": [] }
+}
+```
+
+### GET /api/projects/:id/tests
+
+Lists the project's stored test suites without their JSON content (newest first).
+
+Validation policy: a non-object answer, an empty case list, or a list where every case lacked a name or code fails with a clear `502` and **nothing is stored**; usable cases are capped at 12 with the name trimmed to 120 and the code clipped to 4 000 chars; a case's failing or broken outcome is reported and stored as-is — never hidden, never "fixed".
+
+Errors for both routes: `400` (empty repository — "no files to test" —, an unknown `target`, or an oversized `target`/`focus`), `401` (no session), `404` (project not found or not owned), `502` (the model's answer did not validate).
+
+Honest limitations, stated rather than hidden: **cases exercise a quoted copy of the target logic, never the live files** — the sandbox has no module system, so the model inlines the logic from the snapshot and drift between the snapshot and the real code is invisible to the run (the prompt says exactly that, and so do the notes it is asked to write); execution is the tranche-1 sandbox — synchronous JavaScript only, defense against accidents, not a security boundary; captured console output is not persisted (only each case's outcome); generation needs a capable external provider — an unconfigured deployment answers a clear `502` instead of fabricating a suite; and whether the cases are *good* tests is the model's to own — structural validation checks the shape, not the coverage.

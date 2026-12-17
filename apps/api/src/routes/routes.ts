@@ -12,6 +12,7 @@ import { searchProjectKnowledge } from '../search/search.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng, editProjectImage } from '../creative/images.js';
 import { runProjectCode } from '../devstudio/service.js';
 import { analyzeRepository, listProjectAnalyses } from '../devstudio/analysis.js';
+import { generateProjectTests, listProjectTestSuites } from '../devstudio/testgen.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -547,6 +548,28 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
     const language = locale?.locale === 'en' ? 'en' : 'ar';
     return analyzeRepository(db, gateway, user.id, project.id, b, language);
+  });
+
+  // ---------- Development Studio: test generation (Phase 5, tranche 3) ----------
+  // The chat model writes self-contained test cases from the capped file
+  // snapshot; every case is then EXECUTED in the tranche-1 sandbox and its
+  // outcome recorded honestly (ok / failed / broken / timeout). Honest
+  // scope: cases inline a quoted copy of the target logic — they exercise
+  // the snapshot, never the live files; an unconfigured deployment answers
+  // a clear 502 instead of fabricating a suite.
+  router.get('/api/projects/:id/tests', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { suites: await listProjectTestSuites(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/tests/generate', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { target?: unknown; focus?: unknown };
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return generateProjectTests(db, gateway, user.id, project.id, b, language);
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------
