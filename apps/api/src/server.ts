@@ -92,11 +92,26 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 });
 
 /** Start listening only when run directly — tests import the server and bind their own port. */
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  server.listen(PORT, HOST, () => {
-    console.log(`NOVA AI STUDIO API listening on http://${HOST}:${PORT}`);
+function startListening(port: number, remainingRetries: number): void {
+  server.once('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && remainingRetries > 0) {
+      console.warn(`Port ${port} is in use, trying ${port + 1}...`);
+      startListening(port + 1, remainingRetries - 1);
+    } else {
+      console.error(`NOVA API failed to listen on ${HOST}:${port}: ${err.message}`);
+      process.exit(1);
+    }
+  });
+  server.listen(port, HOST, () => {
+    const addr = server.address();
+    const actualPort = addr && typeof addr === 'object' ? addr.port : port;
+    console.log(`NOVA AI STUDIO API listening on http://${HOST}:${actualPort}`);
     console.log(`Model gateway: ${gateway.listDescriptors().map((m) => `${m.id}${m.enabled ? '' : ' (disabled)'}`).join(', ')}`);
   });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startListening(PORT, 10);
 }
 
 export { server };
