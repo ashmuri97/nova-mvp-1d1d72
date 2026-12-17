@@ -66,15 +66,19 @@ Known Phase-2 limitations (honest):
 
 - ✅ Branding kit per project (colors, fonts, assets) feeding design prompts — migration `branding-kit` (version 5, both dialects) adds a per-project kit: named palette (≤ 12 colors, `#RRGGBB` validated and normalized), font list (≤ 8), tone-of-voice note and typed asset references (`logo|image|icon`, optionally bound to a file of the same project — foreign files are rejected). `PUT /api/projects/:id/branding` validates and upserts (one row per project, audited), `GET /api/projects/:id/branding` returns the parsed kit or an honest empty default. The kit feeds design prompts: image generation on a project with a kit appends `buildBrandPrompt()` — a compact Arabic/English style block (brand name, palette hexes, fonts, tone, logo names) — after the user prompt, verified end-to-end against a stub provider. Web client gained a branding tab (palette rows with live swatches, fonts, tone, assets bound to project files). Honest limitations: colors/fonts/assets are stored as JSON inside TEXT columns (both drivers carry them; normalization is future work); the style block is plain-text guidance — image providers vary in how well they follow it, and nothing claims brand *enforcement*; only logo-kind assets ride the image prompt (icons/images stay metadata for later tranches); asset binary bytes are not embedded in prompts, only their names.
 
+## Done — Phase 4 (Creative Studio, tranche 3)
+
+- ✅ Presentation and infographic templates — `src/creative/templates.ts` is a zero-dependency registry of structured outlines (pitch, report, education — kind `slides` with a title page + one page per section; one infographic — kind `infographic` flowing on a single page), each a fixed list of `text|bullets|stats` sections with documented caps (title 120, topic 400, heading 100, text 800, ≤ 6 bullets/stats with per-item caps). `src/creative/decks.ts` generates: topic ≤ 400 chars, `buildDeckPrompt()` produces a strict JSON-outline prompt in the request's language (topped by the branding style block when the kit has content), the gateway is asked for a `response_format: json_object` completion, and `validateDeckDocument()` checks the parsed answer structurally against the outline — a mismatch fails the whole generation with a clear 502 and nothing is stored (mirroring the images no-fallback policy: the local economy engine's envelope can't fill an outline, so unconfigured deployments fail honestly instead of fabricating a deck); over-length content is trimmed to the caps instead of rejected. Valid decks are stored as artifacts of kind `deck` (JSON content) with an `artifact_versions` row, `usage_events` (`deck_generation`) and an audit entry, listed at `GET /api/projects/:id/decks`, and exported via `src/exports/deck.ts` — a text-based vector PDF reusing the Amiri shaping/RTL machinery with the brand palette's first valid color as the accent — at `GET /api/artifacts/:id/deck.pdf` (session or `?token=`). `GET /api/deck-templates` serves the catalog. The web client gained a decks tab (template picker with descriptions, topic box, deck list with PDF download links). Honest limitations: templates are fixed outlines in code, not user-editable documents; the renderer is text layout only — no charts, icons or images inside the PDF and no PPTX export; deck cost is reported after the completion with no pre-execution estimate (output size is model-decided); CI exercises a stub chat provider — no live provider is called; budget warnings ride the response's `budget.warnings` post-completion.
+
 ## Next
 
-(nothing blocked — remaining Creative Studio items: presentations and infographic templates, then image editing)
+(nothing blocked — remaining Creative Studio item: image editing, then Phase 5)
 
 ## Phase 4 — Creative Studio
 
 - ✅ Image generation via registered media providers (tranche 1; editing planned next)
 - ✅ Branding kit per project (colors, fonts, assets) feeding design prompts (tranche 2 above)
-- Presentations and infographic templates
+- ✅ Presentations and infographic templates (tranche 3 above; PPTX export and richer layout not built)
 
 ## Phase 5 — Development Studio
 

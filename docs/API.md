@@ -303,3 +303,48 @@ Validation: `hex` must be `#RRGGBB` (normalized to uppercase on save); at most 1
 Feeding behavior (no separate endpoint needed): `POST /api/projects/:id/images` on a project with a non-empty kit sends the user prompt, a blank line, then the style block — the user prompt still leads, the artifact name still comes from the raw prompt, and the 4000-character validation still applies to the user prompt only.
 
 Honest limitations: colors/fonts/assets live as JSON inside TEXT columns (a future tranche may normalize assets); only `logo`-kind assets ride the image prompt (icons and images stay metadata for later tranches); asset bytes are never embedded in prompts — only their names.
+
+## Creative Studio: presentation & infographic templates — Phase 4 (tranche 3)
+
+Template-driven decks: a zero-dependency registry of structured outlines (`src/creative/templates.ts` — pitch, report, educational slide decks and one infographic template; fixed outlines in code, not user-editable), filled by a model completion with structured JSON output, strictly validated against the outline, stored as project artifacts of kind `deck` (JSON content with an initial `artifact_versions` row) and exported as a PDF rendered by the server.
+
+Two honest differences from image generation:
+
+- **Deck generation needs a capable external provider.** The local economy engine answers JSON requests with its own envelope, which does not match a template outline — so an unconfigured deployment fails with a clear `502` (and the exact structural reason) instead of fabricating a deck, mirroring the image no-fallback policy.
+- **No pre-execution cost estimate.** The output size is model-decided, so budget warnings are reported after the completion only (the response's `budget.warnings`).
+
+The branding kit feeds deck content prompts the same way it feeds image prompts (style block appended after the deck prompt, request language), and the kit's palette drives the **accent color of the rendered PDF** — brand influence over our own renderer, which is real enforcement (unlike image prompts, where providers may ignore guidance).
+
+### GET /api/deck-templates
+
+The catalog (session required):
+
+```json
+{ "templates": [ { "id": "pitch", "kind": "slides", "nameAr": "...", "nameEn": "...", "descAr": "...", "descEn": "...", "sections": [ { "id": "problem", "kind": "bullets" } ] } ] }
+```
+
+### POST /api/projects/:id/decks
+
+`{ "templateId": "pitch", "topic": "منصة قهوة يمنية" }` — topic is required (≤ 400 chars); `templateId` must be one of the catalog ids. Returns the stored report:
+
+```json
+{
+  "artifact": { "id": 30, "name": "منصة قهوة يمنية", "kind": "deck", "version": 1, "createdAt": "..." },
+  "deck": { "title": "...", "templateId": "pitch", "language": "ar", "topic": "...", "createdAt": "...", "sections": [ ... ] },
+  "pdfUrl": "/api/artifacts/30/deck.pdf",
+  "completion": { "provider": "...", "model": "...", "tokensIn": 50, "tokensOut": 400, "costCredits": 0.24, "latencyMs": 1830 },
+  "budget": { "scopes": [ ... ], "warnings": [ ... ] }
+}
+```
+
+The completion is recorded as `usage_events` (`task_kind: "deck_generation"`) and audited as `deck.generate`; content quality beyond structural validation (facts, copy) is the model's to own.
+
+### GET /api/projects/:id/decks
+
+Deck artifacts of the project without their JSON content (id, name, version, created_at, updated_at).
+
+### GET /api/artifacts/:id/deck.pdf
+
+The rendered PDF (session header or `?token=`). `slides` templates render a title page plus one page per section; `infographic` renders a single flowing page (long content continues onto the next page). The PDF embeds the Amiri Arabic font (same shaping/RTL machinery as the document exporter) and uses the project palette's first valid color as the accent.
+
+Honest limitations: templates are fixed outlines in code; the renderer is a text-based vector layout (headings, rules, bullets, stats) — no charts, icons or images inside the PDF and no PPTX export; a model answer that structurally mismatches the outline fails the whole generation with 502 (over-length content is trimmed to the documented caps instead); CI tests the wire against a stub chat provider — no live provider is exercised.

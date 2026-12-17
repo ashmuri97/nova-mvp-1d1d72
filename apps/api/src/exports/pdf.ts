@@ -18,9 +18,9 @@ import { AMIRI_REGULAR_BASE64 } from './fonts/amiri.js';
 import { parseTrueType, TrueTypeFont } from './ttf.js';
 import { lineToVisual, isRtlChar } from './arabic.js';
 
-const PAGE_W = 595; // A4 72dpi
-const PAGE_H = 842;
-const MARGIN = 56;
+export const PAGE_W = 595; // A4 72dpi
+export const PAGE_H = 842;
+export const MARGIN = 56;
 const LINE_H = 15;
 const FONT_SIZE = 10;
 const MAX_WIDTH = PAGE_W - 2 * MARGIN;
@@ -29,18 +29,20 @@ const BASE_FONT_NAME = '/Amiri';
 let cachedTtf: Buffer | null = null;
 let cachedFont: TrueTypeFont | null = null;
 
-function amiriBuffer(): Buffer {
+/** The embedded Amiri Regular font bytes (shared by the deck renderer). */
+export function amiriBuffer(): Buffer {
   if (!cachedTtf) cachedTtf = Buffer.from(AMIRI_REGULAR_BASE64, 'base64');
   return cachedTtf;
 }
 
-function amiriFont(): TrueTypeFont {
+/** The parsed Amiri font (shared by the deck renderer). */
+export function amiriFont(): TrueTypeFont {
   if (!cachedFont) cachedFont = parseTrueType(amiriBuffer());
   return cachedFont;
 }
 
 /** Advance width of a codepoint at the export font size (0 when unmapped). */
-function charWidth(font: TrueTypeFont, cp: number): number {
+export function charWidth(font: TrueTypeFont, cp: number): number {
   const gid = font.cmap.get(cp);
   if (gid === undefined || gid >= font.widths.length) return 0;
   return (font.widths[gid] / font.unitsPerEm) * FONT_SIZE;
@@ -56,8 +58,12 @@ export function visualLineWidth(font: TrueTypeFont, visual: string): number {
 /** A rendered line: the visual string, its width and its alignment. */
 interface VisualLine { text: string; width: number; rtl: boolean; }
 
-/** Wrap one logical line into visual lines using real glyph metrics. */
-function wrapLogicalLine(font: TrueTypeFont, logical: string): VisualLine[] {
+/**
+ * Wrap one logical line into visual lines using real glyph metrics.
+ * The optional maxWidth (measured at the 10pt base size) lets the deck
+ * renderer wrap indented blocks; the default is the full text column.
+ */
+export function wrapLogicalLine(font: TrueTypeFont, logical: string, maxWidth: number = MAX_WIDTH): VisualLine[] {
   if (logical.trim().length === 0) {
     const rtl = Array.from(logical).some((ch) => isRtlChar(ch.codePointAt(0)!));
     return [{ text: '', width: 0, rtl }];
@@ -75,7 +81,7 @@ function wrapLogicalLine(font: TrueTypeFont, logical: string): VisualLine[] {
     // Extremely long words are broken by characters so a line is never exceeded.
     // (Piece order is visual; RTL word continuation across lines is a documented
     // edge case — such words are rare: they must be wider than the page.)
-    if (wordWidth > MAX_WIDTH) {
+    if (wordWidth > maxWidth) {
       if (current.length > 0) {
         lines.push({ text: lineToVisual(current.join(' ')), width: currentWidth, rtl });
         current = [];
@@ -85,7 +91,7 @@ function wrapLogicalLine(font: TrueTypeFont, logical: string): VisualLine[] {
       let w = 0;
       for (const ch of lineToVisual(word)) {
         const cw = charWidth(font, ch.codePointAt(0)!);
-        if (w + cw > MAX_WIDTH && chars.length > 0) {
+        if (w + cw > maxWidth && chars.length > 0) {
           lines.push({ text: chars.join(''), width: w, rtl });
           chars.length = 0;
           w = 0;
@@ -97,7 +103,7 @@ function wrapLogicalLine(font: TrueTypeFont, logical: string): VisualLine[] {
       continue;
     }
     const added = current.length === 0 ? wordWidth : currentWidth + spaceWidth + wordWidth;
-    if (added > MAX_WIDTH && current.length > 0) {
+    if (added > maxWidth && current.length > 0) {
       lines.push({ text: lineToVisual(current.join(' ')), width: currentWidth, rtl });
       current = [word];
       currentWidth = wordWidth;
@@ -118,8 +124,8 @@ function pad(n: number, len: number): string {
 
 interface AssembledObject { id: number; chunks: Buffer[]; offset: number; }
 
-/** Byte-accurate PDF assembly: text objects are ASCII, the font stream is binary. */
-class PdfBuilder {
+/** Byte-accurate PDF assembly: text objects are ASCII, the font stream is binary. Also used by the deck renderer. */
+export class PdfBuilder {
   private objects = new Map<number, Buffer[]>();
   private order: number[] = [];
 
