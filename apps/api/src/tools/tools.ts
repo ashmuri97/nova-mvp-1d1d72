@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DataStore } from '../store/types.js';
 import { ToolDefinition } from '../gateway/types.js';
 import { searchProjectKnowledge } from '../search/search.js';
 
@@ -72,7 +72,7 @@ function argsObject(args: unknown): Record<string, unknown> {
  * Execute one tool call, scoped to the given project. Never throws: failures
  * are reported as { ok: false, error } so the model can see and recover.
  */
-export function executeProjectTool(db: DatabaseSync, projectId: number | undefined, name: string, args: unknown): ToolExecution {
+export function executeProjectTool(db: DataStore, projectId: number | undefined, name: string, args: unknown): ToolExecution {
   try {
     if (projectId === undefined) {
       return { name, ok: false, error: 'لا يوجد مشروع مرتبط بهذه المحادثة؛ الأدوات تعمل داخل المشاريع فقط' };
@@ -88,15 +88,17 @@ export function executeProjectTool(db: DatabaseSync, projectId: number | undefin
         return { name, ok: true, result: { engine: found.engine, hits: found.hits } };
       }
       case 'list_memory': {
-        const rows = db
-          .prepare('SELECT id, kind, key, value, updated_at FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC')
-          .all(projectId);
+        const rows = db.all(
+          'SELECT id, kind, key, value, updated_at FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC',
+          [projectId]
+        );
         return { name, ok: true, result: { entries: rows } };
       }
       case 'list_files': {
-        const rows = db
-          .prepare('SELECT id, name, mime, size, length(content_text) AS extracted_chars, created_at FROM files WHERE project_id = ? ORDER BY created_at DESC')
-          .all(projectId);
+        const rows = db.all(
+          'SELECT id, name, mime, size, length(content_text) AS extracted_chars, created_at FROM files WHERE project_id = ? ORDER BY created_at DESC',
+          [projectId]
+        );
         return { name, ok: true, result: { files: rows } };
       }
       case 'read_file': {
@@ -104,9 +106,10 @@ export function executeProjectTool(db: DatabaseSync, projectId: number | undefin
         if (typeof fileId !== 'number' || !Number.isInteger(fileId)) {
           return { name, ok: false, error: 'وسيلة fileId مطلوبة (رقم صحيح)' };
         }
-        const row = db
-          .prepare('SELECT name, mime, content_text FROM files WHERE id = ? AND project_id = ?')
-          .get(fileId, projectId) as { name: string; mime: string; content_text: string } | undefined;
+        const row = db.get<{ name: string; mime: string; content_text: string }>(
+          'SELECT name, mime, content_text FROM files WHERE id = ? AND project_id = ?',
+          [fileId, projectId]
+        );
         if (!row) return { name, ok: false, error: 'الملف غير موجود داخل هذا المشروع' };
         return { name, ok: true, result: { name: row.name, mime: row.mime, text: row.content_text } };
       }
