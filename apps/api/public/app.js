@@ -77,6 +77,14 @@ const I18N = {
     testsNotes: 'ملاحظات', testsCases: 'الحالات', testsExecution: 'التنفيذ', testsRan: 'حالات منفذة', testsOk: 'نجحت', testsFailed: 'فشلت',
     caseOk: 'نجحت', caseFailed: 'فشلت', caseSyntax: 'خطأ برمجي', caseTimeout: 'انتهت المهلة',
     previousTestSuites: 'الاختبارات السابقة', testsView: 'عرض',
+    review: 'وكيل المراجعة', reviewHint: 'مراجعة كود نموذجية بتفويض منظور (عام/أمان/أداء/صيانة) مع حكم صريح — كل ملاحظة تقتبس نصاً من اللقطة والاقتباس يُتحقق منه آلياً: غير الموجود يُعلَّم بوضوح ولا يُوثَّق. جولة واحدة من نموذج، لا زمن وكلات المرحلة 6.',
+    reviewTarget: 'الملف الهدف', reviewWholeRepo: 'كل الملفات (لقطة المستودع)', reviewPerspective: 'المنظور',
+    perspectiveGeneral: 'عام', perspectiveSecurity: 'الأمان', perspectivePerformance: 'الأداء', perspectiveMaintainability: 'قابلية الصيانة',
+    runReview: 'مراجعة الآن', runningReview: 'جارٍ المراجعة…', noReviewYet: 'لا توجد مراجعة بعد. ارفع ملفات المشروع في تبويب «الملفات» ثم شغّل المراجعة.',
+    reviewSummary: 'خلاصة المراجعة', reviewFindings: 'الملاحظات', reviewSuggestions: 'الاقتراحات',
+    verdictApprove: 'موافقة', verdictRequestChanges: 'طلب تعديلات', verdictComment: 'ملاحظات',
+    quoteVerified: 'اقتباس موثَّق', quoteUnverified: 'اقتباس غير موجود في اللقطة — غير موثَّق',
+    reviewQuotes: 'الاقتباسات الموثَّقة', previousReviews: 'المراجعات السابقة', reviewView: 'عرض',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -136,6 +144,14 @@ const I18N = {
     testsNotes: 'Notes', testsCases: 'Cases', testsExecution: 'Execution', testsRan: 'cases run', testsOk: 'ok', testsFailed: 'failed',
     caseOk: 'ok', caseFailed: 'failed', caseSyntax: 'broken code', caseTimeout: 'timed out',
     previousTestSuites: 'Previous test suites', testsView: 'View',
+    review: 'Review agent', reviewHint: 'A model-driven code review with an explicit perspective mandate (general/security/performance/maintainability) and a clear verdict — every finding must quote the snapshot verbatim and the quote is verified mechanically: a missing citation is flagged, never trusted. One model pass, not the Phase 6 agent runtime.',
+    reviewTarget: 'Target file', reviewWholeRepo: 'All files (repository snapshot)', reviewPerspective: 'Perspective',
+    perspectiveGeneral: 'General', perspectiveSecurity: 'Security', perspectivePerformance: 'Performance', perspectiveMaintainability: 'Maintainability',
+    runReview: 'Review', runningReview: 'Reviewing…', noReviewYet: 'No review yet. Upload project files in the Files tab, then run the review.',
+    reviewSummary: 'Review summary', reviewFindings: 'Findings', reviewSuggestions: 'Suggestions',
+    verdictApprove: 'approve', verdictRequestChanges: 'request changes', verdictComment: 'comment',
+    quoteVerified: 'verified quote', quoteUnverified: 'quote not found in the snapshot — unverified',
+    reviewQuotes: 'Verified quotes', previousReviews: 'Previous reviews', reviewView: 'View',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -159,6 +175,8 @@ const state = {
   analyses: [],
   testgenResult: null,
   testSuites: [],
+  reviewResult: null,
+  reviews: [],
   messages: [],
   conversationId: null,
   conversations: [],
@@ -246,7 +264,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -550,6 +568,69 @@ async function tabContentHtml() {
               <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
             </div>
             <button class="btn btn-sm btn-primary" data-view-suite="${x.id}">${t('testsView')}</button>
+          </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    case 'review': {
+      const rep = state.reviewResult;
+      const review = rep ? rep.review : null;
+      const verdictLabel = (v) => v === 'approve' ? t('verdictApprove') : v === 'request_changes' ? t('verdictRequestChanges') : t('verdictComment');
+      const sevLabel = (s) => s === 'critical' ? t('severityCritical') : s === 'warning' ? t('severityWarning') : t('severityInfo');
+      await loadFiles();
+      await loadReviews();
+      return `
+      <div class="card">
+        <h3>${t('review')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('reviewHint')}</div>
+        <div class="chat-input-row" style="margin-bottom:8px">
+          <select class="input" id="review-target">
+            <option value="">${t('reviewWholeRepo')}</option>
+            ${state.files.map((f) => `<option value="${esc(f.name)}" ${review && review.target === f.name ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
+          </select>
+          <select class="input" id="review-perspective">
+            <option value="general">${t('perspectiveGeneral')}</option>
+            <option value="security" ${review && review.perspective === 'security' ? 'selected' : ''}>${t('perspectiveSecurity')}</option>
+            <option value="performance" ${review && review.perspective === 'performance' ? 'selected' : ''}>${t('perspectivePerformance')}</option>
+            <option value="maintainability" ${review && review.perspective === 'maintainability' ? 'selected' : ''}>${t('perspectiveMaintainability')}</option>
+          </select>
+          <button class="btn btn-primary" id="run-review-btn">${t('runReview')}</button>
+        </div>
+        <div id="review-result" style="margin-top:12px">
+          ${!review ? `<div class="empty-state">${t('noReviewYet')}</div>` : `
+          <div><span class="badge" style="font-size:.85rem">${verdictLabel(review.verdict)}</span>
+            <span class="meta" style="color:var(--text-muted);font-size:.78rem">${t('reviewPerspective')}: ${t(review.perspective === 'security' ? 'perspectiveSecurity' : review.perspective === 'performance' ? 'perspectivePerformance' : review.perspective === 'maintainability' ? 'perspectiveMaintainability' : 'perspectiveGeneral')}</span>
+            ${rep.verification ? `<span class="meta" style="color:var(--text-muted);font-size:.78rem"> • ${t('reviewQuotes')}: ${rep.verification.quotesVerified}/${rep.verification.findingsTotal}</span>` : ''}
+          </div>
+          <h4>${t('reviewSummary')}</h4>
+          <p>${esc(review.summary)}</p>
+          <h4>${t('reviewFindings')}</h4>
+          ${(review.findings || []).length ? review.findings.map((f) => `
+          <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div>
+              <span class="badge">${sevLabel(f.severity)}</span> <strong>${esc(f.area || '—')}</strong>
+              ${f.quoteVerified
+                ? `<span class="badge">${t('quoteVerified')}${f.quoteFile ? ` · ${esc(f.quoteFile)}` : ''}</span>`
+                : `<span class="badge" style="color:#e0785f">${t('quoteUnverified')}</span>`}
+            </div>
+            <blockquote style="margin:0;border-inline-start:3px solid var(--border, #2a2f3d);padding:4px 10px;direction:ltr;text-align:left;font-family:monospace;font-size:.78rem;white-space:pre-wrap">${esc(f.quote)}</blockquote>
+            <div>${esc(f.description)}</div>
+            ${f.suggestion ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">→ ${esc(f.suggestion)}</div>` : ''}
+          </div>`).join('') : `<div class="empty-state">${t('analysisNoFindings')}</div>`}
+          ${(review.suggestions || []).length ? `
+          <h4>${t('reviewSuggestions')}</h4>
+          <ul>${review.suggestions.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+          ${rep.context ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('analysisContext')}: ${rep.context.includedFiles}/${rep.context.totalFiles} ${t('analysisIncluded')} • ${rep.context.truncatedFiles} ${t('analysisTruncated')} • ${rep.context.skippedFiles} ${t('analysisSkipped')}</div>` : ''}
+        `}
+        </div>
+        <h4 style="margin-top:16px">${t('previousReviews')}</h4>
+        <div id="reviews-list">
+          ${state.reviews.length === 0 ? `<div class="empty-state">—</div>` : state.reviews.map((x) => `
+          <div class="file-row">
+            <div><strong>${esc(x.name)}</strong>
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
+            </div>
+            <button class="btn btn-sm btn-primary" data-view-review="${x.id}">${t('reviewView')}</button>
           </div>`).join('')}
         </div>
       </div>`;
@@ -1027,6 +1108,58 @@ async function viewTestSuite(id) {
   }
 }
 
+/* Development Studio (tranche 4): the review agent — a single-pass model
+   review with a perspective mandate. Quotes in findings are verified
+   server-side; unverified citations render flagged, never trusted. */
+async function loadReviews() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/reviews`);
+  state.reviews = data.reviews || [];
+}
+
+async function runReview() {
+  const targetEl = document.getElementById('review-target');
+  const perspectiveEl = document.getElementById('review-perspective');
+  const btn = document.getElementById('run-review-btn');
+  const target = targetEl ? targetEl.value : '';
+  const perspective = perspectiveEl ? perspectiveEl.value : 'general';
+  if (!state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('runningReview'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/review`, {
+      target: target || undefined, perspective,
+    });
+    state.reviewResult = { review: data.review, context: data.context, verification: data.verification };
+    state.reviews.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runReview'); }
+    render();
+  }
+}
+
+async function viewReview(id) {
+  try {
+    const data = await API.get(`/api/artifacts/${id}`);
+    const content = typeof data.content === 'string' ? data.content : '';
+    const review = JSON.parse(content);
+    state.reviewResult = {
+      review,
+      context: review.files
+        ? { totalFiles: review.files.total, includedFiles: review.files.included, truncatedFiles: review.files.truncated, skippedFiles: review.files.skipped }
+        : null,
+      verification: review.findings
+        ? { findingsTotal: review.findings.length, quotesVerified: review.findings.filter((f) => f.quoteVerified).length, quotesUnverified: review.findings.filter((f) => !f.quoteVerified).length }
+        : null,
+    };
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
 async function generateDeck() {
   const topicEl = document.getElementById('deck-topic');
   const templateEl = document.getElementById('deck-template');
@@ -1301,6 +1434,9 @@ function wireApp() {
   const generateTestsBtn = document.getElementById('generate-tests-btn');
   if (generateTestsBtn) generateTestsBtn.onclick = generateTests;
   document.querySelectorAll('[data-view-suite]').forEach((b) => { b.onclick = () => viewTestSuite(Number(b.dataset.viewSuite)); });
+  const runReviewBtn = document.getElementById('run-review-btn');
+  if (runReviewBtn) runReviewBtn.onclick = runReview;
+  document.querySelectorAll('[data-view-review]').forEach((b) => { b.onclick = () => viewReview(Number(b.dataset.viewReview)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

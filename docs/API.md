@@ -488,3 +488,47 @@ Validation policy: a non-object answer, an empty case list, or a list where ever
 Errors for both routes: `400` (empty repository — "no files to test" —, an unknown `target`, or an oversized `target`/`focus`), `401` (no session), `404` (project not found or not owned), `502` (the model's answer did not validate).
 
 Honest limitations, stated rather than hidden: **cases exercise a quoted copy of the target logic, never the live files** — the sandbox has no module system, so the model inlines the logic from the snapshot and drift between the snapshot and the real code is invisible to the run (the prompt says exactly that, and so do the notes it is asked to write); execution is the tranche-1 sandbox — synchronous JavaScript only, defense against accidents, not a security boundary; captured console output is not persisted (only each case's outcome); generation needs a capable external provider — an unconfigured deployment answers a clear `502` instead of fabricating a suite; and whether the cases are *good* tests is the model's to own — structural validation checks the shape, not the coverage.
+
+## Development Studio: code review agent — Phase 5 (tranche 4)
+
+A model-driven code review of the files uploaded to a project, run with an explicit **perspective mandate** (`general`, `security`, `performance` or `maintainability`) over the same capped snapshot as repository analysis (≤ 40 files, ≤ 6 000 chars per file, ≤ 60 000 chars overall), with an optional target file. The review returns a **verdict** (`approve` / `request_changes` / `comment`), a summary, findings and suggestions — and every finding must **quote the snapshot verbatim**. The service verifies each quote mechanically (a substring check against the snapshot): a citation that cannot be found is kept and flagged `quoteVerified: false` with `quoteFile: null`, never silently dropped, so a fabricated citation is always visible for what it is. The review is stored as a project artifact of kind `review`, accounted as a `usage_events` row (`code_review`) plus a `review.run` audit row; the report carries the budget status like every paid operation.
+
+Honest scope: "agent" here means a single-pass model review with a perspective mandate — **not** the Phase 6 agent runtime (roles, permissions, step/cost budgets, human approval gates are not built and not claimed).
+
+### POST /api/projects/:id/review
+
+```json
+{ "target": "calc.ts", "perspective": "security", "focus": "المدخلات" }
+```
+
+`target` is optional (a file name that must belong to the project, ≤ 200 chars); `perspective` is optional (one of `general`/`security`/`performance`/`maintainability`, default `general`); `focus` is optional (≤ 1000 chars). Response:
+
+```json
+{
+  "artifact": { "id": 14, "name": "مراجعة calc.ts", "kind": "review", "version": 1, "createdAt": "2026-12-18T02:00:00.000Z" },
+  "review": {
+    "verdict": "request_changes",
+    "summary": "…",
+    "perspective": "security",
+    "target": "calc.ts",
+    "findings": [ { "severity": "warning", "area": "الأمان", "quote": "return a + b;", "quoteVerified": true, "quoteFile": "calc.ts", "description": "…", "suggestion": "…" } ],
+    "suggestions": ["…"], "focus": "المدخلات",
+    "files": { "total": 3, "included": 3, "truncated": 1, "skipped": 0 },
+    "createdAt": "2026-12-18T02:00:00.000Z"
+  },
+  "context": { "totalFiles": 3, "includedFiles": 3, "truncatedFiles": 1, "skippedFiles": 0 },
+  "verification": { "findingsTotal": 1, "quotesVerified": 1, "quotesUnverified": 0 },
+  "completion": { "provider": "…", "model": "…", "tokensIn": 90, "tokensOut": 300, "costCredits": 0.08, "latencyMs": 900 },
+  "budget": { "scopes": { "…": "…" }, "warnings": [] }
+}
+```
+
+### GET /api/projects/:id/reviews
+
+Lists the project's stored reviews without their JSON content (newest first).
+
+Validation policy: a non-object answer, a missing summary, or an unknown verdict fails with a clear `502` and **nothing is stored**; everything else is normalized to the documented caps — summary ≤ 600, ≤ 16 findings (quote ≤ 300, description ≤ 800, suggestion ≤ 600, area ≤ 60), ≤ 8 suggestions of ≤ 400 chars; unknown severities degrade to `info`; findings without a quote or a description are dropped rather than invented; quote verification is mechanical and its outcome is stored with the review.
+
+Errors for both routes: `400` (empty repository — "no files to review" —, an unknown `target`, an invalid `perspective`, or an oversized `target`/`focus`), `401` (no session), `404` (project not found or not owned), `502` (the model's answer did not validate).
+
+Honest limitations, stated rather than hidden: quote verification proves the cited text exists in the snapshot — **not** that the finding drawn from it is correct; the verdict and the findings are the model's opinion, and structural validation checks the shape only; the review sees only the capped snapshot of extracted text (the included/truncated/skipped counts ride the prompt, the report and the stored artifact — a capped review never presents itself as complete); review needs a capable external provider — an unconfigured deployment answers a clear `502` instead of fabricating a review; and the Phase 6 agent runtime (roles, permissions, step/cost budgets, human approval gates) is future work, not claimed here.
