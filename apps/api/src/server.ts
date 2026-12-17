@@ -6,6 +6,7 @@ import { openDatabase } from './db.js';
 import { DataStore } from './store/types.js';
 import { openPostgresStore } from './store/postgres.js';
 import { createDefaultGateway } from './gateway/registry.js';
+import { createDefaultImageGateway } from './gateway/image-registry.js';
 import { buildRouter } from './routes/routes.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
 
@@ -27,7 +28,8 @@ async function openStore(): Promise<DataStore> {
 }
 const db = await openStore();
 const gateway = createDefaultGateway();
-const router = buildRouter(db, gateway);
+const imageGateway = createDefaultImageGateway();
+const router = buildRouter(db, gateway, imageGateway);
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
