@@ -61,11 +61,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 
     const match = router.match(method, url.pathname);
     if (!match) {
-      if (url.pathname.startsWith('/api/')) {
-        sendJson(res, 404, { error: 'Not found' });
-      } else {
-        sendJson(res, 404, { error: 'Not found' });
-      }
+      sendJson(res, 404, { error: 'Not found' });
       return;
     }
 
@@ -80,13 +76,21 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       body,
     };
     const result = await match.handler(ctx);
-    sendJson(res, 200, result);
+    // Streaming (SSE) and binary download handlers write the response
+    // themselves; only wrap results that have not been sent yet.
+    if (!res.headersSent) {
+      sendJson(res, 200, result);
+    }
   } catch (err) {
-    if (err instanceof HttpError) {
-      sendJson(res, err.status, { error: err.message });
+    if (!res.headersSent) {
+      if (err instanceof HttpError) {
+        sendJson(res, err.status, { error: err.message });
+      } else {
+        console.error(`[nova] unhandled error on ${method} ${url.pathname}:`, err);
+        sendJson(res, 500, { error: 'Internal server error' });
+      }
     } else {
-      console.error(`[nova] unhandled error on ${method} ${url.pathname}:`, err);
-      sendJson(res, 500, { error: 'Internal server error' });
+      try { res.end(); } catch { /* connection already gone */ }
     }
   }
 });
