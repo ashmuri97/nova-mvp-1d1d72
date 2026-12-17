@@ -25,7 +25,9 @@ Version 0.1 (Phase-1 foundation). References the master directive's principle: *
 │  ├─ OpenAI-compatible adapter (env-configured)     │
 │  └─ NOVA Local Economy Engine (always available)   │
 ├────────────────────────────────────────────────────┤
-│  Data layer (src/db.ts — node:sqlite, WAL)         │
+│  Data layer (src/store/ — unified DataStore)        │
+│  types.ts (interface) · sqlite.ts (driver)         │
+│  migrations.ts (versioned, schema_migrations)      │
 │  users · sessions · projects · conversations       │
 │  messages · project_memory · files · artifacts     │
 │  usage_events · audit_log                          │
@@ -45,14 +47,14 @@ Version 0.1 (Phase-1 foundation). References the master directive's principle: *
 ## Key decisions (ADR summaries)
 
 - **ADR-001 Modular monolith, zero runtime dependencies.** Node 22 built-ins cover HTTP, SQLite and crypto. No supply-chain surface, guaranteed reproducible installs. Extract services later if load demands.
-- **ADR-002 node:sqlite over an external DB server.** For the MVP core and self-hosting simplicity. Schema is plain SQL with FKs and indexes; migration to PostgreSQL is a data-layer swap (documented in ROADMAP).
+- **ADR-002 node:sqlite over an external DB server, behind a unified interface.** For the MVP core and self-hosting simplicity. Since Phase 4, repository code targets the dialect-neutral `DataStore` interface (`src/store/types.ts`); SQLite (`src/store/sqlite.ts`) is the fully tested driver and PostgreSQL ships the same versioned schema (`src/store/postgres.ts`), with an async PostgresStore driver as the follow-up tranche. Schema changes go through the versioned migration registry (`src/store/migrations.ts`) with a `schema_migrations` ledger.
 - **ADR-003 Local Economy Engine as permanent fallback.** Routing always ends with the deterministic local engine, so a dead/expensive provider never makes the platform unusable — a non-negotiable principle of the directive.
 - **ADR-004 Memory is structured rows, not a text blob.** Typed entries (`decision|requirement|preference|fact|issue`) with upsert semantics, user-editable and deletable — satisfying the "viewable, editable, deletable" memory requirement.
 - **ADR-005 Sessions in the database, not JWTs.** Server-side revocation (logout), expiry cleanup, no secret rotation problem in this phase.
 
 ## Data model
 
-See `src/db.ts` (schema is the source of truth). Ownership: every project/memory/file/conversation row carries `user_id` (or resolves to it through `project_id`) and every query filters/validates ownership before returning data.
+See `src/store/migrations.ts` (the versioned migration registry is the source of truth for both dialects; `src/db.ts` remains a compatibility facade). Ownership: every project/memory/file/conversation row carries `user_id` (or resolves to it through `project_id`) and every query filters/validates ownership before returning data.
 
 ## Design system tokens
 
