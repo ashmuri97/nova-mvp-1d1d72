@@ -7,7 +7,7 @@ import { openDatabase } from '../src/db.js';
 import { registerUser } from '../src/auth.js';
 import { ModelGateway } from '../src/gateway/registry.js';
 import { createLocalModel } from '../src/gateway/local-engine.js';
-import { ModelInfo, TaskKind } from '../src/gateway/types.js';
+import { CompletionRequest, ModelInfo, TaskKind } from '../src/gateway/types.js';
 import { createArtifactFromMessage, addArtifactVersion, getVersionContent, getArtifact } from '../src/artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../src/search/search.js';
 import { exportDocx } from '../src/exports/docx.js';
@@ -71,7 +71,7 @@ test('gateway completeStream delivers non-streaming models as a single delta', a
 
 test('local engine stream concatenates to the same text as complete', async () => {
   const local = createLocalModel();
-  const req = { messages: [{ role: 'user', content: 'اكتب لي خطة عمل' }], taskKind: 'planning' as TaskKind, language: 'ar' as const };
+  const req: CompletionRequest = { messages: [{ role: 'user', content: 'اكتب لي خطة عمل' }], taskKind: 'planning', language: 'ar' };
   const plain = await local.complete(req);
   const deltas: string[] = [];
   const streamed = await (local as unknown as { stream: (r: typeof req, cb: (d: string) => void) => Promise<{ text: string }> }).stream(req, (d) => deltas.push(d));

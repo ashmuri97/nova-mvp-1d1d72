@@ -49,6 +49,11 @@ export interface ModelInfo {
   /** whether the provider is configured and reachable in this deployment */
   isEnabled: () => boolean;
   complete: (req: CompletionRequest) => Promise<CompletionResult>;
+  /**
+   * Optional native streaming (SSE deltas). When absent, the gateway's
+   * completeStream() delivers the complete() result as a single delta.
+   */
+  stream?: (req: CompletionRequest, onDelta: (delta: string) => void) => Promise<CompletionResult>;
 }
 
 export interface ModelDescriptor {

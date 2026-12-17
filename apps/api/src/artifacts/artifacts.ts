@@ -46,7 +46,7 @@ export function createArtifactFromMessage(
 export function listArtifacts(db: DatabaseSync, projectId: number): ArtifactRow[] {
   return db
     .prepare('SELECT * FROM artifacts WHERE project_id = ? ORDER BY updated_at DESC')
-    .all(projectId) as ArtifactRow[];
+    .all(projectId) as unknown as ArtifactRow[];
 }
 
 /** Ownership: via the owning project or the owning conversation. */
