@@ -35,11 +35,15 @@ Known Phase-2 limitations (honest):
 - ✅ Per-task routing profiles — `profile` ∈ quality/balanced/economy on chat requests and in the gateway; complexity-derived defaults (simple → economy, standard → balanced, deep → quality); `preferCost` preserved as the economy profile
 - ✅ Phase-3 tranche-1 test suite (extractJson, profile ordering, retry/backoff, health aggregation, JSON envelope + validation, HTTP health endpoint)
 
+## Done — Phase 3 (Model Gateway expansion, tranche 2)
+
+- ✅ Cost budgets per user/project — `budget_credits` columns (SQLite migration + Postgres parity), `PATCH /api/me` and `budgetCredits` on `PATCH /api/projects/:id`; soft limits only: pre-execution cost estimates and 80%/100% spend warnings ride every chat response (`budget` object) and `GET /api/usage/summary` (`budgets`), never blocking the hard credit limit
+- ✅ Multi-Model Evaluation (MME) — `mme: true` chat option; top-3 ranked external models run in parallel, scored by a deterministic heuristic (language match, length adequacy, structure, JSON validity), best answer returned with a full `evaluation` report (candidates, failures, chosen, reason); degrades to the standard fallback chain when candidates fail; streaming delivers the winning text as a single delta
+- ✅ Phase-3 tranche-2 test suite (budget migration/setters/spend/warnings, cost estimator, heuristic scorer, MME selection + fallback, orchestrator integration, HTTP + SSE coverage)
+
 ## Next — Phase 3 (continued)
 
 - Tool calling (function calling) in the gateway and orchestrator
-- Multi-Model Evaluation for important tasks (run several models, score, pick best)
-- Cost budgets per user/project with warnings before expensive operations
 - Repository unification over the SQLite/Postgres data layer + real migrations
 - Embedded Unicode (Arabic-capable) font for PDF export
 
