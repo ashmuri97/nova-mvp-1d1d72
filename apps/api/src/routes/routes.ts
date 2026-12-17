@@ -18,6 +18,10 @@ import {
   commitProjectFiles, listProjectCommits, getProjectCommit, diffProjectCommit,
   restoreProjectCommit, exportCommitZip, getProjectGitStatus,
 } from '../devstudio/vcs.js';
+import {
+  createAgent, listProjectAgents, getProjectAgent, startAgentRun,
+  approveAgentRun, rejectAgentRun, getAgentRun, listAgentRuns,
+} from '../agents/runtime.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -646,6 +650,69 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const user = await withAuth(ctx);
     const project = await getProject(ctx, user.id);
     return getProjectGitStatus(db, project.id);
+  });
+
+  // ---------- Agents & Automation: the agent runtime (Phase 6, tranche 1) ----------
+  // An agent is a stored goal + tool whitelist + hard step/credit budgets
+  // (+ an approval gate). A run executes synchronously within the request:
+  // the model proposes one step at a time in strict JSON, the tools are the
+  // project's real capped services, budgets are enforced (a run that never
+  // declares completion is "stopped", never "completed"), and every step —
+  // ok, failed or invalid — is recorded as-is. Honest scope: no background
+  // execution, no mid-run cancel, no tools beyond the project's services.
+  router.get('/api/projects/:id/agents', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { agents: await listProjectAgents(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/agents', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { name?: unknown; goal?: unknown; tools?: unknown; maxSteps?: unknown; maxCredits?: unknown; requireApproval?: unknown };
+    return { agent: await createAgent(db, user.id, project.id, b) };
+  });
+
+  router.get('/api/projects/:id/agents/:agentId', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const agentId = Number(ctx.params.agentId);
+    const agent = await getProjectAgent(db, user.id, agentId);
+    if (agent.agent.project_id !== project.id) throw new HttpError(404, 'Agent not found');
+    return agent;
+  });
+
+  router.post('/api/projects/:id/agents/:agentId/runs', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const agentId = Number(ctx.params.agentId);
+    const found = await getProjectAgent(db, user.id, agentId);
+    if (found.agent.project_id !== project.id) throw new HttpError(404, 'Agent not found');
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return { run: await startAgentRun(db, gateway, user.id, agentId, language) };
+  });
+
+  router.get('/api/agents/:agentId/runs', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { runs: await listAgentRuns(db, user.id, Number(ctx.params.agentId)) };
+  });
+
+  router.get('/api/agent-runs/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    return getAgentRun(db, user.id, Number(ctx.params.id));
+  });
+
+  router.post('/api/agent-runs/:id/approve', async (ctx) => {
+    const user = await withAuth(ctx);
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return { run: await approveAgentRun(db, gateway, user.id, Number(ctx.params.id), language) };
+  });
+
+  router.post('/api/agent-runs/:id/reject', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { run: await rejectAgentRun(db, user.id, Number(ctx.params.id)) };
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------

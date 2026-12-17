@@ -165,12 +165,11 @@ test('unifiedLineOps computes an honest LCS diff and flags its caps', () => {
 // ---------- migration ----------
 
 test('migration 6 (git-snapshots) registers and lands in the ledger', async () => {
-  const last = MIGRATIONS[MIGRATIONS.length - 1];
-  assert.equal(last.version, 6, 'git-snapshots is the latest registered migration');
-  assert.equal(last.name, 'git-snapshots');
+  const versions = MIGRATIONS.map((m) => m.version);
+  assert.ok(versions.includes(6), 'git-snapshots is a registered migration');
   const db = freshDb();
   const status = await migrationStatus(db);
-  assert.equal(status.latest, 6);
+  assert.equal(status.latest, versions[versions.length - 1]);
   assert.equal(status.upToDate, true);
   assert.ok(status.applied.some((m) => m.version === 6 && m.name === 'git-snapshots'), 'version 6 is applied and named');
   const commits = await db.all('SELECT id FROM project_commits');

@@ -572,3 +572,35 @@ Downloads a ZIP containing a real git repository: `.git/HEAD`, `.git/config`, `.
 Errors for these routes: `400` (missing/oversized message, an empty project — "no files to commit" —, more than 200 files, duplicate file names, a name containing a path separator, the reserved name `.git`, control characters in a name, or an oversized project for status), `401` (no session), `404` (project or commit not found or not owned), `500` (object hash mismatch or a broken chain — stored data that cannot be re-encoded is an error, never a silent export).
 
 Honest limitations: commits snapshot the **extracted text** — binary fidelity is lost upstream at extraction, so a committed PDF is its text; history is **linear on a single `main` branch** — no branches, merges, remotes, push or pull; the export contains the text layer, not original binaries; line diffs are computed within the documented caps and say so when skipped; restore deletes files absent from the target commit (recoverable through the commits themselves, but destructive to uncommitted working state); and this is a snapshot VCS that speaks git's object format — not a wrapper around the git binary and not a hosting integration.
+
+## Agents & Automation: agent runtime — Phase 6 (tranche 1)
+
+A single-decision step loop over the project's real capped tools, with enforced step/credit budgets, an approval gate, and honest terminal states. Agents are scoped to one project and one user; the runtime is synchronous (see limitations).
+
+### POST /api/projects/:id/agents
+
+Creates an agent definition (session required). Request: `{ "agent": { "name", "goal", "tools", "maxSteps", "maxCredits", "requireApproval" } }`. Validation: name 1…60, goal 1…1000, `tools` a non-empty subset (deduplicated, order preserved) of `analysis | tests | review | code | chat` with at most 5 entries, `maxSteps` 1…8, `maxCredits` 0…5, `requireApproval` boolean. Stores the definition and audits `agent.create`.
+
+### GET /api/projects/:id/agents
+
+Lists the project's agents (without goals), each with its tool whitelist, budgets and approval flag.
+
+### GET /api/projects/:id/agents/:agentId
+
+One agent with its runs.
+
+### POST /api/projects/:id/agents/:agentId/runs
+
+Starts a run. If the agent requires approval, the run is created `pending_approval` and **nothing is executed** until approved. Otherwise it executes synchronously and returns the terminal run. Execution: each step is one planning call (`taskKind: planning`, strict JSON, accounted as `agent_step`) that must propose exactly one action — `{action:"tool", tool, input}` with the tool on the agent's whitelist, or `{action:"done", final}` — anything else fails the run with the reason stored. Tool calls run the project's existing capped services (repository analysis, test generation, code review, code execution) or a chat completion (`agent_chat`); each tool's own validation, caps and accounting apply unchanged. Budgets are enforced: exceeding `maxSteps` ends the run `stopped` ("step budget exhausted — the agent did not declare completion"), exceeding `maxCredits` ends it `stopped` with the overshoot reported. A failed tool call is recorded as a failed step and the loop continues. Completed runs store a transcript artifact (kind `agent_run`) with a version row; every terminal state audits `agent.run`.
+
+### GET /api/agents/:agentId/runs · GET /api/agent-runs/:id
+
+The agent's runs, or one run with its steps (`idx`, `tool`, `status`, `request`, `summary`, `costCredits`, `createdAt`).
+
+### POST /api/agent-runs/:id/approve · POST /api/agent-runs/:id/reject
+
+Approve executes a `pending_approval` run synchronously (audit `agent.approve`); reject marks it `rejected` with nothing executed (audit `agent.reject`). Approving a non-pending run is a 400.
+
+Errors: `400` (invalid definition or run body, double-approve), `401` (no session), `404` (project, agent or run not found or not owned — agents and runs are user-scoped).
+
+Honest limitations: execution is synchronous inside the HTTP request — no background queue, no mid-run cancel, and a long run holds the request open; step decisions are shape-validated only (a syntactically valid plan can still be a bad plan); tools are the project's own capped services — the agent cannot touch anything outside its project; the transcript covers the completed run's inputs and summaries, not tool-internal detail; and this tranche is the runtime only — no workflow builder, triggers, scheduled tasks or integrations yet.

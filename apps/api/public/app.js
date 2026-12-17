@@ -94,7 +94,15 @@ const I18N = {
     gitDiffTruncated: 'الفرق مقتطع عند الحد الموثق', gitDiffTooLarge: 'الفرق متروك — الملف أكبر من حد الأسطر', gitDiffTooMany: 'الفرق متروك — عدد الملفات المعدلة يتجاوز الحد',
     gitCommitsList: 'اللقطات', gitView: 'عرض', gitRestore: 'استعادة', gitRestoring: 'جارٍ الاستعادة…', gitExport: 'تنزيل مستودع git',
     gitFiles: 'ملفات اللقطة', gitSha: 'المعرف', gitRestoredNote: 'استُعادت ملفات العمل من اللقطة — لم تُنشأ لقطة جديدة تلقائياً.',
-    downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
+    agents: 'الوكلاء', agentsHint: 'وكيل = هدف + قائمة أدوات مسموحة + ميزانيات صارمة (خطوات ورصيد) + بوابة موافقة اختيارية. كل خطوة قرار واحد بنموذج، والأدوات هي خدمات المشروع الحقيقية (تحليل/اختبارات/مراجعة/تشغيل/محادثة) بمحاسبة فعلية. التشغيل متزامن داخل الطلب — لا طابور خلفي ولا إلغاء أثناء التشغيل، والوكيل لا يرى شيئاً خارج مشروعه.',
+    agentName: 'اسم الوكيل', agentGoal: 'الهدف (حتى 1000 حرف)', agentTools: 'الأدوات المسموحة', agentMaxSteps: 'حد الخطوات (1-8)', agentMaxCredits: 'حد الرصيد (0-5)', agentApproval: 'يتطلب موافقة قبل التشغيل',
+    toolAnalysis: 'تحليل', toolTests: 'اختبارات', toolReview: 'مراجعة', toolCode: 'تشغيل كود', toolChat: 'محادثة',
+    createAgent: 'إنشاء وكيل', creatingAgent: 'جارٍ الإنشاء…', noAgents: 'لا يوجد وكلاء بعد. أنشئ أول وكيل من النموذج أعلاه.',
+    agentApprovalRequired: 'موافقة مطلوبة', runAgent: 'تشغيل', runningAgent: 'جارٍ التشغيل… (متزامن)',
+    agentRuns: 'التشغيلات', viewAgentRuns: 'التشغيلات', runStatusPending: 'بانتظار موافقة', runStatusRunning: 'قيد التشغيل', runStatusCompleted: 'مكتمل', runStatusStopped: 'موقوف (ميزانية)', runStatusFailed: 'فاشل', runStatusRejected: 'مرفوض',
+    runSteps: 'الخطوات', runFinal: 'الجواب النهائي', runReason: 'السبب', runCredits: 'الرصيد المنفق', runApprove: 'موافقة وتشغيل', runReject: 'رفض', runView: 'عرض',
+    stepOk: 'نجحت', stepFailed: 'فشلت', stepInvalid: 'مرفوضة',
+    downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
     tagline: 'An intelligent completion platform — from idea to finished work',
@@ -170,6 +178,14 @@ const I18N = {
     gitDiffTruncated: 'diff truncated at the documented cap', gitDiffTooLarge: 'diff skipped — file exceeds the line cap', gitDiffTooMany: 'diff skipped — too many modified files',
     gitCommitsList: 'Commits', gitView: 'View', gitRestore: 'Restore', gitRestoring: 'Restoring…', gitExport: 'Download git repository',
     gitFiles: 'Commit files', gitSha: 'SHA', gitRestoredNote: 'Working files restored from the commit — no new commit was created automatically.',
+    agents: 'Agents', agentsHint: 'An agent = goal + allowed tools + hard budgets (steps and credits) + an optional approval gate. Each step is one model decision, the tools are the project\'s real services (analysis/tests/review/code/chat) with real accounting. Runs execute synchronously within the request — no background queue, no mid-run cancel — and the agent sees nothing outside its project.',
+    agentName: 'Agent name', agentGoal: 'Goal (up to 1000 characters)', agentTools: 'Allowed tools', agentMaxSteps: 'Step cap (1-8)', agentMaxCredits: 'Credit cap (0-5)', agentApproval: 'Require approval before running',
+    toolAnalysis: 'analysis', toolTests: 'tests', toolReview: 'review', toolCode: 'code run', toolChat: 'chat',
+    createAgent: 'Create agent', creatingAgent: 'Creating…', noAgents: 'No agents yet. Create the first one with the form above.',
+    agentApprovalRequired: 'approval required', runAgent: 'Run', runningAgent: 'Running… (synchronous)',
+    agentRuns: 'Runs', viewAgentRuns: 'Runs', runStatusPending: 'pending approval', runStatusRunning: 'running', runStatusCompleted: 'completed', runStatusStopped: 'stopped (budget)', runStatusFailed: 'failed', runStatusRejected: 'rejected',
+    runSteps: 'Steps', runFinal: 'Final answer', runReason: 'Reason', runCredits: 'Credits spent', runApprove: 'Approve & run', runReject: 'Reject', runView: 'View',
+    stepOk: 'ok', stepFailed: 'failed', stepInvalid: 'invalid',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -199,6 +215,9 @@ const state = {
   gitMessage: '',
   commits: [],
   commitDetail: null,
+  agents: [],
+  agentRuns: [],
+  agentRunDetail: null,
   messages: [],
   conversationId: null,
   conversations: [],
@@ -286,7 +305,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'git', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'git', 'agents', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -720,6 +739,74 @@ async function tabContentHtml() {
           </div>`).join('')}
       </div>`;
     }
+    case 'agents': {
+      const TOOL_LABELS = { analysis: t('toolAnalysis'), tests: t('toolTests'), review: t('toolReview'), code: t('toolCode'), chat: t('toolChat') };
+      const runStatusLabel = (s) => s === 'pending_approval' ? t('runStatusPending')
+        : s === 'running' ? t('runStatusRunning')
+        : s === 'completed' ? t('runStatusCompleted')
+        : s === 'stopped' ? t('runStatusStopped')
+        : s === 'rejected' ? t('runStatusRejected')
+        : t('runStatusFailed');
+      const stepBadge = (s) => s === 'ok' ? `<span class="badge">${t('stepOk')}</span>`
+        : s === 'failed' ? `<span class="badge" style="color:#e0785f">${t('stepFailed')}</span>`
+        : `<span class="badge" style="color:#e0785f">${t('stepInvalid')}</span>`;
+      const rd = state.agentRunDetail;
+      await loadAgents();
+      return `
+      <div class="card">
+        <h3>${t('agents')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('agentsHint')}</div>
+        <h4>${t('createAgent')}</h4>
+        <div class="grid" style="grid-template-columns:1fr 2fr;gap:8px;margin:8px 0">
+          <input class="input" id="agent-name" placeholder="${t('agentName')}" />
+          <input class="input" id="agent-max-steps" type="number" min="1" max="8" value="4" placeholder="${t('agentMaxSteps')}" />
+        </div>
+        <textarea class="input" id="agent-goal" placeholder="${t('agentGoal')}" style="margin-bottom:8px"></textarea>
+        <div class="chat-input-row" style="margin-bottom:8px;flex-wrap:wrap">
+          <span class="meta" style="color:var(--text-muted);font-size:.78rem;align-self:center">${t('agentTools')}:</span>
+          ${['analysis', 'tests', 'review', 'code', 'chat'].map((tool) => `<label style="display:flex;align-items:center;gap:4px;font-size:.8rem"><input type="checkbox" data-agent-tool="${tool}" checked /> ${TOOL_LABELS[tool]}</label>`).join('')}
+        </div>
+        <div class="chat-input-row" style="margin-bottom:8px;flex-wrap:wrap">
+          <input class="input" id="agent-max-credits" type="number" min="0" max="5" step="0.1" value="1" placeholder="${t('agentMaxCredits')}" style="max-width:180px" />
+          <label style="display:flex;align-items:center;gap:6px;font-size:.8rem"><input type="checkbox" id="agent-approval" /> ${t('agentApproval')}</label>
+          <button class="btn btn-primary" id="create-agent-btn">${t('createAgent')}</button>
+        </div>
+        <h4 style="margin-top:16px">${t('agents')}</h4>
+        ${state.agents.length === 0 ? `<div class="empty-state">${t('noAgents')}</div>` : state.agents.map((a) => `
+          <div class="file-row">
+            <div><strong>${esc(a.name)}</strong>
+              ${a.tools.map((tool) => `<span class="badge">${TOOL_LABELS[tool] || tool}</span>`).join(' ')}
+              ${a.require_approval ? `<span class="badge" style="color:#d9a85f">${t('agentApprovalRequired')}</span>` : ''}
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">≤${a.max_steps} ${t('agentMaxSteps').replace(/\(.*\)/, '')} · ≤${a.max_credits} ${t('agentMaxCredits').replace(/\(.*\)/, '')}</div>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-sm btn-primary" data-run-agent="${a.id}">${t('runAgent')}</button>
+              <button class="btn btn-sm" data-agent-runs="${a.id}">${t('viewAgentRuns')}</button>
+            </div>
+          </div>`).join('')}
+        ${rd ? `
+        <h4 style="margin-top:16px">${t('agentRuns')} — #${rd.run.id}</h4>
+        <div><span class="badge" style="font-size:.85rem">${runStatusLabel(rd.run.status)}</span>
+          <span class="meta" style="color:var(--text-muted);font-size:.78rem"> · ${t('runCredits')}: ${Number(rd.run.credits_spent).toFixed(2)} · ${rd.run.steps_done} ${t('runSteps')}</span>
+        </div>
+        ${rd.run.status === 'pending_approval' ? `
+        <div class="chat-input-row" style="margin:8px 0">
+          <button class="btn btn-sm btn-primary" data-approve-run="${rd.run.id}">${t('runApprove')}</button>
+          <button class="btn btn-sm btn-danger" data-reject-run="${rd.run.id}">${t('runReject')}</button>
+        </div>` : ''}
+        ${rd.run.reason ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('runReason')}: ${esc(rd.run.reason)}</div>` : ''}
+        ${rd.run.final ? `<h4>${t('runFinal')}</h4><p>${esc(rd.run.final)}</p>` : ''}
+        ${rd.steps.length ? `<h4>${t('runSteps')}</h4>
+          ${rd.steps.map((s) => `
+          <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div>${stepBadge(s.status)} <strong style="direction:ltr;unicode-bidi:embed">${esc(s.tool)}</strong>
+              <span class="meta" style="color:var(--text-muted);font-size:.78rem">· ${Number(s.cost_credits).toFixed(2)}</span>
+            </div>
+            <div style="font-size:.85rem">${esc(s.summary)}</div>
+          </div>`).join('')}` : ''}
+        ` : ''}
+      </div>`;
+    }
     case 'files': {
       await loadFiles();
       return `
@@ -912,6 +999,9 @@ async function openProject(id) {
   state.commits = [];
   state.commitDetail = null;
   state.gitMessage = '';
+  state.agents = [];
+  state.agentRuns = [];
+  state.agentRunDetail = null;
   await loadConversations();
   render();
 }
@@ -1283,6 +1373,96 @@ async function restoreCommit(id) {
   }
 }
 
+/* ---------- agents (Phase 6, tranche 1) ---------- */
+
+async function loadAgents() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/agents`);
+  state.agents = data.agents || [];
+}
+
+async function createAgentAction() {
+  const btn = document.getElementById('create-agent-btn');
+  if (!state.project) { toast(t('toastError')); return; }
+  const name = (document.getElementById('agent-name')?.value || '').trim();
+  const goal = (document.getElementById('agent-goal')?.value || '').trim();
+  const maxSteps = Number(document.getElementById('agent-max-steps')?.value || 4);
+  const maxCredits = Number(document.getElementById('agent-max-credits')?.value ?? 1);
+  const requireApproval = Boolean(document.getElementById('agent-approval')?.checked);
+  const tools = [...document.querySelectorAll('[data-agent-tool]:checked')].map((el) => el.dataset.agentTool);
+  if (btn) { btn.disabled = true; btn.textContent = t('creatingAgent'); }
+  try {
+    await API.post(`/api/projects/${state.project.id}/agents`, { name, goal, tools, maxSteps, maxCredits, requireApproval });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('createAgent'); }
+    render();
+  }
+}
+
+async function runAgent(id) {
+  const btn = document.querySelector(`[data-run-agent="${id}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = t('runningAgent'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/agents/${id}/runs`, {});
+    state.agentRunDetail = { run: data.run, steps: [] };
+    if (data.run.status === 'pending_approval') {
+      toast(t('runStatusPending'));
+    } else {
+      toast(`${data.run.status}${data.run.reason ? ' — ' + data.run.reason : ''}`);
+      state.agentRunDetail = await API.get(`/api/agent-runs/${data.run.id}`);
+    }
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runAgent'); }
+    render();
+  }
+}
+
+async function viewAgentRuns(id) {
+  try {
+    const data = await API.get(`/api/agents/${id}/runs`);
+    state.agentRuns = data.runs || [];
+    // Show the newest run's steps inline for transparency.
+    if (state.agentRuns.length > 0) {
+      state.agentRunDetail = await API.get(`/api/agent-runs/${state.agentRuns[0].id}`);
+    }
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+async function approveAgentRunAction(id) {
+  const btn = document.querySelector(`[data-approve-run="${id}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = t('runningAgent'); }
+  try {
+    const data = await API.post(`/api/agent-runs/${id}/approve`, {});
+    state.agentRunDetail = await API.get(`/api/agent-runs/${id}`);
+    toast(`${data.run.status}${data.run.reason ? ' — ' + data.run.reason : ''}`);
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runApprove'); }
+    render();
+  }
+}
+
+async function rejectAgentRunAction(id) {
+  try {
+    const data = await API.post(`/api/agent-runs/${id}/reject`, {});
+    state.agentRunDetail = await API.get(`/api/agent-runs/${id}`);
+    toast(t('runStatusRejected'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    render();
+  }
+}
+
 async function viewReview(id) {
   try {
     const data = await API.get(`/api/artifacts/${id}`);
@@ -1586,6 +1766,12 @@ function wireApp() {
   if (gitMessageEl) gitMessageEl.oninput = () => { state.gitMessage = gitMessageEl.value; };
   document.querySelectorAll('[data-view-commit]').forEach((b) => { b.onclick = () => viewCommit(Number(b.dataset.viewCommit)); });
   document.querySelectorAll('[data-restore-commit]').forEach((b) => { b.onclick = () => restoreCommit(Number(b.dataset.restoreCommit)); });
+  const createAgentBtn = document.getElementById('create-agent-btn');
+  if (createAgentBtn) createAgentBtn.onclick = createAgentAction;
+  document.querySelectorAll('[data-run-agent]').forEach((b) => { b.onclick = () => runAgent(Number(b.dataset.runAgent)); });
+  document.querySelectorAll('[data-agent-runs]').forEach((b) => { b.onclick = () => viewAgentRuns(Number(b.dataset.agentRuns)); });
+  document.querySelectorAll('[data-approve-run]').forEach((b) => { b.onclick = () => approveAgentRunAction(Number(b.dataset.approveRun)); });
+  document.querySelectorAll('[data-reject-run]').forEach((b) => { b.onclick = () => rejectAgentRunAction(Number(b.dataset.rejectRun)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {
