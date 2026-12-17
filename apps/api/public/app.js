@@ -102,6 +102,13 @@ const I18N = {
     agentRuns: 'التشغيلات', viewAgentRuns: 'التشغيلات', runStatusPending: 'بانتظار موافقة', runStatusRunning: 'قيد التشغيل', runStatusCompleted: 'مكتمل', runStatusStopped: 'موقوف (ميزانية)', runStatusFailed: 'فاشل', runStatusRejected: 'مرفوض',
     runSteps: 'الخطوات', runFinal: 'الجواب النهائي', runReason: 'السبب', runCredits: 'الرصيد المنفق', runApprove: 'موافقة وتشغيل', runReject: 'رفض', runView: 'عرض',
     stepOk: 'نجحت', stepFailed: 'فشلت', stepInvalid: 'مرفوضة',
+    workflows: 'مسارات العمل', workflowsHint: 'تسلسل خطوات تؤلّفه أنت من أدوات المشروع الحقيقية — بلا أي قرار من النموذج: المدخلات ثابتة عند التعريف، أول فشل يوقف المسار، والميزانية مفروضة (الموقوف ليس مكتملاً). التنفيذ متزامن داخل الطلب: لا طابور خلفي ولا إلغاء أثناء التشغيل، ولا مشغّلات أو جدولة بعد.',
+    workflowName: 'اسم مسار العمل', workflowDescription: 'وصف (اختياري)', workflowSteps: 'خطوات المسار',
+    addStep: 'أضف خطوة', removeStep: 'حذف الخطوة', workflowMaxCredits: 'حد الأرصدة', workflowApproval: 'اشتراط موافقة قبل التنفيذ',
+    createWorkflow: 'إنشاء مسار العمل', creatingWorkflow: 'جارٍ الإنشاء…', noWorkflows: 'لا مسارات عمل بعد. أضف خطوة واحدة على الأقل من النموذج أعلاه.',
+    workflowApprovalRequired: 'موافقة مطلوبة', runWorkflow: 'تشغيل', runningWorkflow: 'جارٍ التشغيل… (متزامن)',
+    workflowRuns: 'التشغيلات', viewWorkflowRuns: 'التشغيلات',
+    stepInputFocus: 'سؤال التركيز (اختياري)', stepInputTarget: 'الملف الهدف (اختياري)', stepInputPerspective: 'المنظور', stepInputCode: 'الشيفرة', stepInputMessage: 'الرسالة',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -186,6 +193,13 @@ const I18N = {
     agentRuns: 'Runs', viewAgentRuns: 'Runs', runStatusPending: 'pending approval', runStatusRunning: 'running', runStatusCompleted: 'completed', runStatusStopped: 'stopped (budget)', runStatusFailed: 'failed', runStatusRejected: 'rejected',
     runSteps: 'Steps', runFinal: 'Final answer', runReason: 'Reason', runCredits: 'Credits spent', runApprove: 'Approve & run', runReject: 'Reject', runView: 'View',
     stepOk: 'ok', stepFailed: 'failed', stepInvalid: 'invalid',
+    workflows: 'Workflows', workflowsHint: 'A sequence of steps YOU author from the project\'s real tools — the model decides nothing: inputs are fixed at definition time, the first failure stops the pipeline, and the budget is enforced (stopped is never completed). Execution is synchronous within the request: no background queue, no mid-run cancel, and no triggers or scheduling yet.',
+    workflowName: 'Workflow name', workflowDescription: 'Description (optional)', workflowSteps: 'Workflow steps',
+    addStep: 'Add step', removeStep: 'Remove step', workflowMaxCredits: 'Credit cap', workflowApproval: 'Require approval before running',
+    createWorkflow: 'Create workflow', creatingWorkflow: 'Creating…', noWorkflows: 'No workflows yet. Add at least one step in the form above.',
+    workflowApprovalRequired: 'approval required', runWorkflow: 'Run', runningWorkflow: 'Running… (synchronous)',
+    workflowRuns: 'Runs', viewWorkflowRuns: 'Runs',
+    stepInputFocus: 'Focus question (optional)', stepInputTarget: 'Target file (optional)', stepInputPerspective: 'Perspective', stepInputCode: 'Code', stepInputMessage: 'Message',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -218,6 +232,10 @@ const state = {
   agents: [],
   agentRuns: [],
   agentRunDetail: null,
+  workflows: [],
+  workflowRuns: [],
+  workflowRunDetail: null,
+  workflowDraft: { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] },
   messages: [],
   conversationId: null,
   conversations: [],
@@ -305,7 +323,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'git', 'agents', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'git', 'agents', 'workflows', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -807,6 +825,104 @@ async function tabContentHtml() {
         ` : ''}
       </div>`;
     }
+    case 'workflows': {
+      const TOOL_LABELS = { analysis: t('toolAnalysis'), tests: t('toolTests'), review: t('toolReview'), code: t('toolCode'), chat: t('toolChat') };
+      const runStatusLabel = (s) => s === 'pending_approval' ? t('runStatusPending')
+        : s === 'running' ? t('runStatusRunning')
+        : s === 'completed' ? t('runStatusCompleted')
+        : s === 'stopped' ? t('runStatusStopped')
+        : s === 'rejected' ? t('runStatusRejected')
+        : t('runStatusFailed');
+      const stepBadge = (s) => s === 'ok' ? `<span class="badge">${t('stepOk')}</span>`
+        : `<span class="badge" style="color:#e0785f">${t('stepFailed')}</span>`;
+      const wf = state.workflowDraft;
+      await loadWorkflows();
+      const stepFields = (step, idx) => {
+        const inputId = (f) => `wf-step-${idx}-${f}`;
+        const val = (f) => esc(String(step.input[f] ?? ''));
+        const toolInput = (f, label) => `<input class="input" id="${inputId(f)}" value="${val(f)}" data-wf-step="${idx}" data-wf-field="${f}" placeholder="${label}" />`;
+        let fields = '';
+        if (step.tool === 'analysis') {
+          fields = toolInput('focus', t('stepInputFocus'));
+        } else if (step.tool === 'tests') {
+          fields = toolInput('target', t('stepInputTarget')) + toolInput('focus', t('stepInputFocus'));
+        } else if (step.tool === 'review') {
+          const perspectives = ['general', 'security', 'performance', 'maintainability'];
+          fields = toolInput('target', t('stepInputTarget'))
+            + `<select class="input" id="${inputId('perspective')}" data-wf-step="${idx}" data-wf-field="perspective">
+              ${perspectives.map((p) => `<option value="${p}" ${step.input.perspective === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>`
+            + toolInput('focus', t('stepInputFocus'));
+        } else if (step.tool === 'code') {
+          fields = `<textarea class="input" id="${inputId('code')}" data-wf-step="${idx}" data-wf-field="code" placeholder="${t('stepInputCode')}" style="min-height:80px;direction:ltr">${val('code')}</textarea>`;
+        } else {
+          fields = `<textarea class="input" id="${inputId('message')}" data-wf-step="${idx}" data-wf-field="message" placeholder="${t('stepInputMessage')}" style="min-height:60px">${val('message')}</textarea>`;
+        }
+        return fields;
+      };
+      const rd = state.workflowRunDetail;
+      return `
+      <div class="card">
+        <h3>${t('workflows')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('workflowsHint')}</div>
+        <h4>${t('createWorkflow')}</h4>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin:8px 0">
+          <input class="input" id="workflow-name" value="${esc(wf.name)}" placeholder="${t('workflowName')}" />
+          <input class="input" id="workflow-description" value="${esc(wf.description)}" placeholder="${t('workflowDescription')}" />
+        </div>
+        <h4>${t('workflowSteps')}</h4>
+        ${wf.steps.length === 0 ? `<div class="meta" style="color:var(--text-muted);font-size:.8rem">${t('noWorkflows')}</div>` : wf.steps.map((step, idx) => `
+        <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px;margin:6px 0">
+          <div class="chat-input-row" style="flex-wrap:wrap">
+            <span class="badge">#${idx + 1}</span>
+            <select class="input" data-wf-tool="${idx}" style="max-width:180px">
+              ${['analysis', 'tests', 'review', 'code', 'chat'].map((tool) => `<option value="${tool}" ${step.tool === tool ? 'selected' : ''}>${TOOL_LABELS[tool]}</option>`).join('')}
+            </select>
+            <button class="btn btn-sm btn-danger" data-wf-remove="${idx}">${t('removeStep')}</button>
+          </div>
+          <div class="chat-input-row" style="flex-wrap:wrap">${stepFields(step, idx)}</div>
+        </div>`).join('')}
+        <div class="chat-input-row" style="margin:8px 0;flex-wrap:wrap">
+          <button class="btn btn-sm" id="add-workflow-step-btn">${t('addStep')}</button>
+          <input class="input" id="workflow-max-credits" type="number" min="0" max="5" step="0.1" value="${wf.maxCredits}" placeholder="${t('workflowMaxCredits')}" style="max-width:180px" />
+          <label style="display:flex;align-items:center;gap:6px;font-size:.8rem"><input type="checkbox" id="workflow-approval" ${wf.requireApproval ? 'checked' : ''} /> ${t('workflowApproval')}</label>
+          <button class="btn btn-primary" id="create-workflow-btn">${t('createWorkflow')}</button>
+        </div>
+        <h4 style="margin-top:16px">${t('workflows')}</h4>
+        ${state.workflows.length === 0 ? `<div class="empty-state">${t('noWorkflows')}</div>` : state.workflows.map((w) => `
+          <div class="file-row">
+            <div><strong>${esc(w.name)}</strong>
+              ${w.steps.map((s) => `<span class="badge">${TOOL_LABELS[s.tool] || s.tool}</span>`).join(' → ')}
+              ${w.require_approval ? `<span class="badge" style="color:#d9a85f">${t('workflowApprovalRequired')}</span>` : ''}
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">≤${w.max_credits} ${t('workflowMaxCredits')}${w.description ? ` · ${esc(w.description)}` : ''}</div>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-sm btn-primary" data-run-workflow="${w.id}">${t('runWorkflow')}</button>
+              <button class="btn btn-sm" data-workflow-runs="${w.id}">${t('viewWorkflowRuns')}</button>
+            </div>
+          </div>`).join('')}
+        ${rd ? `
+        <h4 style="margin-top:16px">${t('workflowRuns')} — #${rd.run.id}</h4>
+        <div><span class="badge" style="font-size:.85rem">${runStatusLabel(rd.run.status)}</span>
+          <span class="meta" style="color:var(--text-muted);font-size:.78rem"> · ${t('runCredits')}: ${Number(rd.run.credits_spent).toFixed(2)} · ${rd.run.steps_done} ${t('runSteps')}</span>
+        </div>
+        ${rd.run.status === 'pending_approval' ? `
+        <div class="chat-input-row" style="margin:8px 0">
+          <button class="btn btn-sm btn-primary" data-wf-approve-run="${rd.run.id}">${t('runApprove')}</button>
+          <button class="btn btn-sm btn-danger" data-wf-reject-run="${rd.run.id}">${t('runReject')}</button>
+        </div>` : ''}
+        ${rd.run.reason ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('runReason')}: ${esc(rd.run.reason)}</div>` : ''}
+        ${rd.steps.length ? `<h4>${t('runSteps')}</h4>
+          ${rd.steps.map((s) => `
+          <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div>${stepBadge(s.status)} <strong style="direction:ltr;unicode-bidi:embed">${esc(s.tool)}</strong>
+              <span class="meta" style="color:var(--text-muted);font-size:.78rem">· ${Number(s.cost_credits).toFixed(2)}</span>
+            </div>
+            <div style="font-size:.85rem">${esc(s.summary)}</div>
+          </div>`).join('')}` : ''}
+        ` : ''}
+      </div>`;
+    }
     case 'files': {
       await loadFiles();
       return `
@@ -1002,6 +1118,10 @@ async function openProject(id) {
   state.agents = [];
   state.agentRuns = [];
   state.agentRunDetail = null;
+  state.workflows = [];
+  state.workflowRuns = [];
+  state.workflowRunDetail = null;
+  state.workflowDraft = { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] };
   await loadConversations();
   render();
 }
@@ -1453,8 +1573,115 @@ async function approveAgentRunAction(id) {
 
 async function rejectAgentRunAction(id) {
   try {
-    const data = await API.post(`/api/agent-runs/${id}/reject`, {});
+    await API.post(`/api/agent-runs/${id}/reject`, {});
     state.agentRunDetail = await API.get(`/api/agent-runs/${id}`);
+    toast(t('runStatusRejected'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    render();
+  }
+}
+
+/* ---------- workflows (Phase 6, tranche 2) ---------- */
+
+async function loadWorkflows() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/workflows`);
+  state.workflows = data.workflows || [];
+}
+
+function addWorkflowStep() {
+  state.workflowDraft.steps.push({ tool: 'analysis', input: {} });
+  render();
+}
+
+function removeWorkflowStep(idx) {
+  state.workflowDraft.steps.splice(idx, 1);
+  render();
+}
+
+function setWorkflowStepTool(idx, tool) {
+  state.workflowDraft.steps[idx] = { tool, input: {} };
+  render();
+}
+
+async function createWorkflowAction() {
+  const btn = document.getElementById('create-workflow-btn');
+  if (!state.project) { toast(t('toastError')); return; }
+  const wf = state.workflowDraft;
+  if (btn) { btn.disabled = true; btn.textContent = t('creatingWorkflow'); }
+  try {
+    await API.post(`/api/projects/${state.project.id}/workflows`, {
+      name: wf.name,
+      description: wf.description,
+      steps: wf.steps,
+      maxCredits: wf.maxCredits,
+      requireApproval: wf.requireApproval,
+    });
+    toast(t('toastSaved'));
+    state.workflowDraft = { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] };
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('createWorkflow'); }
+    render();
+  }
+}
+
+async function runWorkflow(id) {
+  const btn = document.querySelector(`[data-run-workflow="${id}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = t('runningWorkflow'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/workflows/${id}/runs`, {});
+    state.workflowRunDetail = { run: data.run, steps: [] };
+    if (data.run.status === 'pending_approval') {
+      toast(t('runStatusPending'));
+    } else {
+      toast(`${data.run.status}${data.run.reason ? ' — ' + data.run.reason : ''}`);
+      state.workflowRunDetail = await API.get(`/api/workflow-runs/${data.run.id}`);
+    }
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runWorkflow'); }
+    render();
+  }
+}
+
+async function viewWorkflowRuns(id) {
+  try {
+    const data = await API.get(`/api/workflows/${id}/runs`);
+    state.workflowRuns = data.runs || [];
+    // Show the newest run's steps inline for transparency.
+    if (state.workflowRuns.length > 0) {
+      state.workflowRunDetail = await API.get(`/api/workflow-runs/${state.workflowRuns[0].id}`);
+    }
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+async function approveWorkflowRunAction(id) {
+  const btn = document.querySelector(`[data-wf-approve-run="${id}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = t('runningWorkflow'); }
+  try {
+    const data = await API.post(`/api/workflow-runs/${id}/approve`, {});
+    state.workflowRunDetail = await API.get(`/api/workflow-runs/${id}`);
+    toast(`${data.run.status}${data.run.reason ? ' — ' + data.run.reason : ''}`);
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runApprove'); }
+    render();
+  }
+}
+
+async function rejectWorkflowRunAction(id) {
+  try {
+    await API.post(`/api/workflow-runs/${id}/reject`, {});
+    state.workflowRunDetail = await API.get(`/api/workflow-runs/${id}`);
     toast(t('runStatusRejected'));
   } catch (err) {
     toast(err.message || t('toastError'));
@@ -1772,6 +1999,30 @@ function wireApp() {
   document.querySelectorAll('[data-agent-runs]').forEach((b) => { b.onclick = () => viewAgentRuns(Number(b.dataset.agentRuns)); });
   document.querySelectorAll('[data-approve-run]').forEach((b) => { b.onclick = () => approveAgentRunAction(Number(b.dataset.approveRun)); });
   document.querySelectorAll('[data-reject-run]').forEach((b) => { b.onclick = () => rejectAgentRunAction(Number(b.dataset.rejectRun)); });
+  const addWorkflowStepBtn = document.getElementById('add-workflow-step-btn');
+  if (addWorkflowStepBtn) addWorkflowStepBtn.onclick = addWorkflowStep;
+  document.querySelectorAll('[data-wf-remove]').forEach((b) => { b.onclick = () => removeWorkflowStep(Number(b.dataset.wfRemove)); });
+  document.querySelectorAll('[data-wf-tool]').forEach((sel) => { sel.onchange = () => setWorkflowStepTool(Number(sel.dataset.wfTool), sel.value); });
+  document.querySelectorAll('[data-wf-step]').forEach((el) => {
+    el.oninput = () => {
+      const step = state.workflowDraft.steps[Number(el.dataset.wfStep)];
+      if (step) step.input[el.dataset.wfField] = el.value;
+    };
+  });
+  const wfNameEl = document.getElementById('workflow-name');
+  if (wfNameEl) wfNameEl.oninput = () => { state.workflowDraft.name = wfNameEl.value; };
+  const wfDescEl = document.getElementById('workflow-description');
+  if (wfDescEl) wfDescEl.oninput = () => { state.workflowDraft.description = wfDescEl.value; };
+  const wfCreditsEl = document.getElementById('workflow-max-credits');
+  if (wfCreditsEl) wfCreditsEl.oninput = () => { state.workflowDraft.maxCredits = Number(wfCreditsEl.value); };
+  const wfApprovalEl = document.getElementById('workflow-approval');
+  if (wfApprovalEl) wfApprovalEl.onchange = () => { state.workflowDraft.requireApproval = wfApprovalEl.checked; };
+  const createWorkflowBtn = document.getElementById('create-workflow-btn');
+  if (createWorkflowBtn) createWorkflowBtn.onclick = createWorkflowAction;
+  document.querySelectorAll('[data-run-workflow]').forEach((b) => { b.onclick = () => runWorkflow(Number(b.dataset.runWorkflow)); });
+  document.querySelectorAll('[data-workflow-runs]').forEach((b) => { b.onclick = () => viewWorkflowRuns(Number(b.dataset.workflowRuns)); });
+  document.querySelectorAll('[data-wf-approve-run]').forEach((b) => { b.onclick = () => approveWorkflowRunAction(Number(b.dataset.wfApproveRun)); });
+  document.querySelectorAll('[data-wf-reject-run]').forEach((b) => { b.onclick = () => rejectWorkflowRunAction(Number(b.dataset.wfRejectRun)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

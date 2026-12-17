@@ -400,6 +400,62 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS agent_steps (id BIGSERIAL PRIMARY KEY, run_id BIGINT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(run_id, idx));",
     ],
   },
+  // Phase 6, tranche 2 — the workflow builder: a workflow is a stored,
+  // user-authored SEQUENCE of tool steps (no model decides the control flow),
+  // and a run executes that sequence deterministically against the project's
+  // real capped services with an enforced credit budget, an approval gate,
+  // and a first-failure-stops policy recorded as-is. Chat steps in a workflow
+  // are accounted under their own task kind ("workflow_chat").
+  {
+    version: 8,
+    name: 'workflow-builder',
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS workflows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        steps TEXT NOT NULL DEFAULT '[]',
+        max_credits REAL NOT NULL,
+        require_approval INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);
+      CREATE TABLE IF NOT EXISTS workflow_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        steps_done INTEGER NOT NULL DEFAULT 0,
+        credits_spent REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow ON workflow_runs(workflow_id);
+      CREATE TABLE IF NOT EXISTS workflow_steps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id INTEGER NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        tool TEXT NOT NULL,
+        status TEXT NOT NULL,
+        request TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        cost_credits REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE(run_id, idx)
+      );
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS workflows (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '[]', max_credits DOUBLE PRECISION NOT NULL, require_approval INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);",
+      "CREATE TABLE IF NOT EXISTS workflow_runs (id BIGSERIAL PRIMARY KEY, workflow_id BIGINT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', steps_done INTEGER NOT NULL DEFAULT 0, credits_spent DOUBLE PRECISION NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), finished_at TIMESTAMPTZ); CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow ON workflow_runs(workflow_id);",
+      "CREATE TABLE IF NOT EXISTS workflow_steps (id BIGSERIAL PRIMARY KEY, run_id BIGINT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(run_id, idx));",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;

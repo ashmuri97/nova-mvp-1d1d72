@@ -304,14 +304,15 @@ export function buildStepPrompt(
 
 // ---------- tool execution (the project's real services) ----------
 
-async function runAgentTool(
+export async function runAgentTool(
   db: DataStore,
   gateway: ModelGateway,
   userId: number,
   projectId: number,
   tool: AgentTool,
   input: Record<string, unknown>,
-  language: Language
+  language: Language,
+  chatUsageKind: 'agent_chat' | 'workflow_chat' = 'agent_chat'
 ): Promise<{ summary: string; cost: number }> {
   const lang: 'ar' | 'en' = language === 'en' ? 'en' : 'ar';
   switch (tool) {
@@ -351,7 +352,7 @@ async function runAgentTool(
       });
       await db.run(
         'INSERT INTO usage_events (user_id, provider, model, task_kind, tokens_in, tokens_out, cost_credits, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, completion.provider, completion.model, 'agent_chat', completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs]
+        [userId, completion.provider, completion.model, chatUsageKind, completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs]
       );
       return { summary: trimTo(`chat: ${completion.text}`, AGENT_LIMITS.summary), cost: completion.costCredits };
     }
