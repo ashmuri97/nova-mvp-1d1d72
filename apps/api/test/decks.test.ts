@@ -45,7 +45,6 @@ function fakeChatModel(impl: (req: CompletionRequest) => Promise<CompletionResul
   return {
     id: 'stub-deck-model',
     displayName: 'Stub deck model',
-    provider: 'stub',
     capabilities: ['writing'],
     quality: 8,
     speed: 8,
