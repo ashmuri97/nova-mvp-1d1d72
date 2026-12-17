@@ -37,8 +37,8 @@ function toolCall(id: string, name: string, args: unknown): ToolCall {
   return { id, type: 'function', function: { name, arguments: JSON.stringify(args) } };
 }
 
-function seededProject(db: ReturnType<typeof freshDb>, email: string) {
-  const user = registerUser(db, email, 'password123', 'T');
+async function seededProject(db: ReturnType<typeof freshDb>, email: string) {
+  const user = await registerUser(db, email, 'password123', 'T');
   const project = db.prepare('INSERT INTO projects (user_id, name) VALUES (?, ?)').run(user.id, 'مشروع الأدوات');
   const projectId = Number(project.lastInsertRowid);
   db.prepare(`INSERT INTO files (project_id, user_id, name, mime, size, content_text) VALUES (?, ?, 'notes.txt', 'text/plain', ?, ?)`)
@@ -64,41 +64,41 @@ test('project tool definitions expose four tools with OpenAI-compatible shape', 
   }
 });
 
-test('executeProjectTool runs search/memory/files/read against the scoped project', () => {
+test('executeProjectTool runs search/memory/files/read against the scoped project', async () => {
   const db = freshDb();
-  const { user, projectId, fileId } = seededProject(db, 'tools-exec@example.com');
+  const { user, projectId, fileId } = await seededProject(db, 'tools-exec@example.com');
   const other = db.prepare('INSERT INTO projects (user_id, name) VALUES (?, ?)').run(user.id, 'مشروع آخر');
   const otherId = Number(other.lastInsertRowid);
 
-  const search = executeProjectTool(db, projectId, 'search_knowledge', { query: 'المنتج' });
+  const search = await executeProjectTool(db, projectId, 'search_knowledge', { query: 'المنتج' });
   assert.equal(search.ok, true);
   assert.ok((search.result as { hits: unknown[] }).hits.length >= 1, 'the seeded file matches the query');
 
-  const memory = executeProjectTool(db, projectId, 'list_memory', {});
+  const memory = await executeProjectTool(db, projectId, 'list_memory', {});
   assert.equal(memory.ok, true);
   assert.equal((memory.result as { entries: Array<{ key: string }> }).entries.length, 1);
 
-  const files = executeProjectTool(db, projectId, 'list_files', undefined);
+  const files = await executeProjectTool(db, projectId, 'list_files', undefined);
   assert.equal(files.ok, true);
   assert.equal((files.result as { files: Array<{ name: string }> }).files[0].name, 'notes.txt');
 
-  const read = executeProjectTool(db, projectId, 'read_file', { fileId });
+  const read = await executeProjectTool(db, projectId, 'read_file', { fileId });
   assert.equal(read.ok, true);
   assert.match((read.result as { text: string }).text, /الربع الأول/);
 
   // Ownership: the same file id is invisible from another project.
-  const wrongProject = executeProjectTool(db, otherId, 'read_file', { fileId });
+  const wrongProject = await executeProjectTool(db, otherId, 'read_file', { fileId });
   assert.equal(wrongProject.ok, false);
   assert.match(wrongProject.error!, /غير موجود/);
 
   // No project context at all.
-  const noProject = executeProjectTool(db, undefined, 'list_files', {});
+  const noProject = await executeProjectTool(db, undefined, 'list_files', {});
   assert.equal(noProject.ok, false);
 
   // Validation: unknown tool, bad args.
-  assert.equal(executeProjectTool(db, projectId, 'delete_everything', {}).ok, false, 'unknown tools are refused');
-  assert.equal(executeProjectTool(db, projectId, 'search_knowledge', { query: 42 }).ok, false, 'non-string query is refused');
-  assert.equal(executeProjectTool(db, projectId, 'list_files', ['nope']).ok, false, 'array args are refused');
+  assert.equal((await executeProjectTool(db, projectId, 'delete_everything', {})).ok, false, 'unknown tools are refused');
+  assert.equal((await executeProjectTool(db, projectId, 'search_knowledge', { query: 42 })).ok, false, 'non-string query is refused');
+  assert.equal((await executeProjectTool(db, projectId, 'list_files', ['nope'])).ok, false, 'array args are refused');
 });
 
 // ---------- gateway transport (openai adapter) ----------
@@ -166,7 +166,7 @@ test('the local engine never emits tool calls and ignores offered tools', () => 
 
 test('orchestrator executes model-requested tools and feeds results back', async () => {
   const db = freshDb();
-  const { user, projectId, fileId } = seededProject(db, 'loop-user@example.com');
+  const { user, projectId, fileId } = await seededProject(db, 'loop-user@example.com');
   const seenRequests: CompletionRequest[] = [];
   let call = 0;
   const toolUser = makeModel('tool-user', 9, async () => {
@@ -205,7 +205,7 @@ test('orchestrator executes model-requested tools and feeds results back', async
 
 test('the tool loop stops at MAX_TOOL_ROUNDS and warns about unexecuted calls', async () => {
   const db = freshDb();
-  const { user, projectId } = seededProject(db, 'loop-cap@example.com');
+  const { user, projectId } = await seededProject(db, 'loop-cap@example.com');
   const greedy = makeModel('greedy', 9, async () => ({
     text: '', provider: 'fake', model: 'greedy', tokensIn: 1, tokensOut: 1, costCredits: 0.01, latencyMs: 1,
     toolCalls: [toolCall('call_x', 'search_knowledge', { query: 'خطة' })],
@@ -223,7 +223,7 @@ test('the tool loop stops at MAX_TOOL_ROUNDS and warns about unexecuted calls', 
 
 test('failed tool executions are reported to the model and in toolUsage', async () => {
   const db = freshDb();
-  const { user, projectId } = seededProject(db, 'loop-fail@example.com');
+  const { user, projectId } = await seededProject(db, 'loop-fail@example.com');
   let call = 0;
   const curious = makeModel('curious', 9, async () => {
     call++;
@@ -246,7 +246,7 @@ test('failed tool executions are reported to the model and in toolUsage', async 
 
 test('useTools without a project offers no tools; the local engine warns it cannot call them', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'no-project@example.com', 'password123', 'T');
+  const user = await registerUser(db, 'no-project@example.com', 'password123', 'T');
   const gw = new ModelGateway();
   gw.register(createLocalModel());
   const orchestrator = new Orchestrator(db, gw);
@@ -255,7 +255,7 @@ test('useTools without a project offers no tools; the local engine warns it cann
   assert.equal(r.plan.tools.length, 0, 'no project → no tools offered');
   assert.equal(r.toolUsage, undefined);
 
-  const seeded = seededProject(db, 'local-warn@example.com');
+  const seeded = await seededProject(db, 'local-warn@example.com');
   const r2 = await orchestrator.run(seeded.user.id, { goal: 'لخص الملف المرفق في المشروع', projectId: seeded.projectId, useTools: true });
   assert.equal(r2.plan.tools.length, 4);
   assert.equal(r2.completion.model, 'nova-local-economy-1');

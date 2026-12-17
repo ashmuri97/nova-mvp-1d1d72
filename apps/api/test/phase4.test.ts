@@ -39,9 +39,9 @@ test('the migration registry is strictly versioned and complete for both dialect
 
 // ---------- ledger on a fresh database ----------
 
-test('a fresh database applies every migration and records the ledger', () => {
+test('a fresh database applies every migration and records the ledger', async () => {
   const store = openDatabase(freshDbPath());
-  const status = migrationStatus(store);
+  const status = await migrationStatus(store);
   assert.equal(status.driver, 'sqlite');
   assert.equal(status.upToDate, true, 'no pending migrations on a fresh database');
   assert.deepEqual(status.applied.map((m) => m.version), MIGRATIONS.map((m) => m.version));
@@ -51,86 +51,86 @@ test('a fresh database applies every migration and records the ledger', () => {
   }
 });
 
-test('reopening an up-to-date database re-applies nothing (ledger is the gate)', () => {
+test('reopening an up-to-date database re-applies nothing (ledger is the gate)', async () => {
   const path = freshDbPath();
   const first = openDatabase(path);
-  const firstApplied = migrationStatus(first).applied.map((m) => `${m.version}@${m.appliedAt}`);
-  registerUser(first, 'reopen@example.com', 'password-123', 'Reopener');
+  const firstApplied = (await migrationStatus(first)).applied.map((m) => `${m.version}@${m.appliedAt}`);
+  await registerUser(first, 'reopen@example.com', 'password-123', 'Reopener');
   first.raw.close();
 
   const second = openDatabase(path);
-  const secondApplied = migrationStatus(second).applied.map((m) => `${m.version}@${m.appliedAt}`);
+  const secondApplied = (await migrationStatus(second)).applied.map((m) => `${m.version}@${m.appliedAt}`);
   assert.deepEqual(secondApplied, firstApplied, 'ledger rows are untouched by a second open');
-  const again = loginUser(second, 'reopen@example.com', 'password-123');
+  const again = await loginUser(second, 'reopen@example.com', 'password-123');
   assert.ok(again.token, 'data written before the reopen survives');
 });
 
-test('a pre-ledger (legacy) database converges: no-ops re-run, ledger back-fills, data survives', () => {
+test('a pre-ledger (legacy) database converges: no-ops re-run, ledger back-fills, data survives', async () => {
   const path = freshDbPath();
   const legacy = openDatabase(path);
-  const user = registerUser(legacy, 'legacy@example.com', 'password-123', 'Legacy');
+  const user = await registerUser(legacy, 'legacy@example.com', 'password-123', 'Legacy');
   legacy.raw.exec('DROP TABLE schema_migrations'); // simulate a database from before Phase 4
 
   const converged = openDatabase(path);
-  const status = migrationStatus(converged);
+  const status = await migrationStatus(converged);
   assert.equal(status.upToDate, true, 'the ledger back-fills after convergence');
   assert.deepEqual(status.applied.map((m) => m.version), MIGRATIONS.map((m) => m.version));
-  const login = loginUser(converged, 'legacy@example.com', 'password-123');
+  const login = await loginUser(converged, 'legacy@example.com', 'password-123');
   assert.equal(login.user.id, user.id, 'existing rows are untouched by convergence');
 });
 
 // ---------- unified store interface ----------
 
-test('the store interface runs portable repository code end to end', () => {
+test('the store interface runs portable repository code end to end', async () => {
   const store: DataStore = openDatabase(freshDbPath());
   assert.equal(store.dialect, 'sqlite');
-  const user = registerUser(store, 'store@example.com', 'password-123', 'Store');
+  const user = await registerUser(store, 'store@example.com', 'password-123', 'Store');
   assert.equal(typeof user.id, 'number');
 
-  const insert = store.insert("INSERT INTO projects (user_id, name, description) VALUES (?, ?, 'وصف')", [user.id, 'مشروع الواجهة']);
+  const insert = await store.insert("INSERT INTO projects (user_id, name, description) VALUES (?, ?, 'وصف')", [user.id, 'مشروع الواجهة']);
   assert.ok(insert.id > 0, 'insert returns the new row id');
-  const project = store.get<{ name: string }>('SELECT name FROM projects WHERE id = ?', [insert.id]);
+  const project = await store.get<{ name: string }>('SELECT name FROM projects WHERE id = ?', [insert.id]);
   assert.ok(project);
   assert.equal(project.name, 'مشروع الواجهة');
 
-  const projects = store.all<{ id: number }>('SELECT id FROM projects WHERE user_id = ?', [user.id]);
+  const projects = await store.all<{ id: number }>('SELECT id FROM projects WHERE user_id = ?', [user.id]);
   assert.equal(projects.length, 1);
 
-  const upd = store.run('UPDATE projects SET description = ? WHERE id = ?', ['محدّث', insert.id]);
+  const upd = await store.run('UPDATE projects SET description = ? WHERE id = ?', ['محدّث', insert.id]);
   assert.equal(upd.changes, 1, 'run reports affected rows');
 });
 
-test('transactions commit on success and roll back on failure', () => {
+test('transactions commit on success and roll back on failure', async () => {
   const store = openDatabase(freshDbPath());
-  const user = registerUser(store, 'tx@example.com', 'password-123', 'Tx');
-  const committed = store.transaction(() => {
-    const res = store.insert('INSERT INTO projects (user_id, name) VALUES (?, ?)', [user.id, 'ثابت']);
+  const user = await registerUser(store, 'tx@example.com', 'password-123', 'Tx');
+  const committed = await store.transaction(async () => {
+    const res = await store.insert('INSERT INTO projects (user_id, name) VALUES (?, ?)', [user.id, 'ثابت']);
     return res.id;
   });
-  assert.equal(store.get('SELECT id FROM projects WHERE id = ?', [committed]) !== undefined, true, 'committed work persists');
+  assert.equal((await store.get('SELECT id FROM projects WHERE id = ?', [committed])) !== undefined, true, 'committed work persists');
 
-  assert.throws(() => store.transaction(() => {
-    store.run('INSERT INTO projects (user_id, name) VALUES (?, ?)', [user.id, 'ملغى']);
+  await assert.rejects(store.transaction(async () => {
+    await store.run('INSERT INTO projects (user_id, name) VALUES (?, ?)', [user.id, 'ملغى']);
     throw new HttpError(400, 'force rollback');
   }), (e: unknown) => e instanceof HttpError);
-  assert.equal(store.get('SELECT id FROM projects WHERE name = ?', ['ملغى']) === undefined, true, 'rolled-back work disappears');
+  assert.equal((await store.get('SELECT id FROM projects WHERE name = ?', ['ملغى'])) === undefined, true, 'rolled-back work disappears');
 });
 
-test('repository modules depend only on the DataStore interface', () => {
+test('repository modules depend only on the DataStore interface', async () => {
   const store: SqliteStore = openDatabase(freshDbPath());
-  const user = registerUser(store, 'modules@example.com', 'password-123', 'Modules');
-  const project = store.insert('INSERT INTO projects (user_id, name) VALUES (?, ?)', [user.id, 'مشروع البحث']);
-  store.run("INSERT INTO files (project_id, user_id, name, mime, size, content_text) VALUES (?, ?, 'خطة.txt', 'text/plain', 12, ?)", [
+  const user = await registerUser(store, 'modules@example.com', 'password-123', 'Modules');
+  const project = await store.insert('INSERT INTO projects (user_id, name) VALUES (?, ?)', [user.id, 'مشروع البحث']);
+  await store.run("INSERT INTO files (project_id, user_id, name, mime, size, content_text) VALUES (?, ?, 'خطة.txt', 'text/plain', 12, ?)", [
     project.id, user.id, 'خطة الإطلاق في الربع الأول من العام',
   ]);
 
-  const found = searchProjectKnowledge(store, project.id, 'الربع الأول');
+  const found = await searchProjectKnowledge(store, project.id, 'الربع الأول');
   assert.ok(found.hits.length >= 1, 'knowledge search works through the interface');
   assert.ok(['fts5', 'like'].includes(found.engine));
 
-  setUserBudget(store, user.id, 50);
-  assert.equal(getUserBudget(store, user.id), 50);
-  const scopes = budgetStatus(store, user.id, project.id);
+  await setUserBudget(store, user.id, 50);
+  assert.equal(await getUserBudget(store, user.id), 50);
+  const scopes = await budgetStatus(store, user.id, project.id);
   assert.equal(scopes.length, 2);
   assert.equal(scopes[0].limit, 50);
 });
