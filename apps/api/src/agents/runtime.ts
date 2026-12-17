@@ -157,7 +157,7 @@ export async function createAgent(
   const goal = trimTo(asString(input.goal) ?? '', AGENT_LIMITS.goal);
   if (!goal) throw new HttpError(400, 'goal is required');
 
-  let maxSteps = AGENT_LIMITS.maxSteps;
+  let maxSteps: number = AGENT_LIMITS.maxSteps;
   if (input.maxSteps !== undefined && input.maxSteps !== null) {
     if (typeof input.maxSteps !== 'number' || !Number.isInteger(input.maxSteps)) {
       throw new HttpError(400, 'maxSteps must be an integer');
@@ -260,7 +260,7 @@ export function validateStepDecision(raw: unknown, allowedTools: AgentTool[]): S
 /** The strict JSON step prompt (Arabic or English) with the honest history. */
 export function buildStepPrompt(
   agent: AgentRecord,
-  history: Array<{ tool: string; status: string; summary: string; cost: number }>,
+  history: Array<{ idx: number; tool: string; status: string; summary: string; cost: number }>,
   spent: number,
   language: 'ar' | 'en'
 ): string {
