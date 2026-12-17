@@ -9,6 +9,8 @@ import {
   getVersionContent, deleteArtifact,
 } from '../artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../search/search.js';
+import { generateProjectImage, listProjectImages, getImageArtifactPng } from '../creative/images.js';
+import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
 import { exportDocx } from '../exports/docx.js';
 import { exportXlsx } from '../exports/xlsx.js';
 import { exportPdf } from '../exports/pdf.js';
@@ -16,7 +18,7 @@ import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userS
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
 
-export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
+export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: ImageGateway = createDefaultImageGateway()): Router {
   const router = new Router();
   const orchestrator = new Orchestrator(db, gateway);
 
@@ -458,6 +460,40 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
     const user = await withAuth(ctx);
     await deleteArtifact(db, user.id, Number(ctx.params.id));
     return { ok: true };
+  });
+
+  // ---------- Creative Studio: images (Phase 4, tranche 1) ----------
+  router.get('/api/projects/:id/images', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { images: await listProjectImages(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/images', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { prompt?: string; size?: unknown };
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    return generateProjectImage(
+      db, imageGateway, user.id, project.id,
+      { prompt: b.prompt ?? '', size: b.size },
+      locale?.locale === 'en' ? 'en' : 'ar'
+    );
+  });
+
+  // Serve a stored image artifact as PNG bytes. Inline disposition so the
+  // browser can render it directly; the session token may arrive via ?token=
+  // (withAuth allows it on GET) so <img> tags work without custom headers.
+  router.get('/api/artifacts/:id/image', async (ctx) => {
+    const user = await withAuth(ctx);
+    const { name, png } = await getImageArtifactPng(db, user.id, Number(ctx.params.id));
+    ctx.res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Content-Disposition': `inline; filename="${name.replace(/[^\w.\-]/g, '_').slice(0, 60) || 'image'}.png"`,
+      'Content-Length': String(png.length),
+      'Cache-Control': 'no-store',
+    });
+    ctx.res.end(png);
   });
 
   // ---------- artifact downloads & exports ----------

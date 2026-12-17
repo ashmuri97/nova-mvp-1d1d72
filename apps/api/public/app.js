@@ -53,6 +53,8 @@ const I18N = {
     saveArtifact: 'حفظ كمخرج', newVersion: 'نسخة جديدة', download: 'تنزيل', version: 'نسخة',
     artifactName: 'اسم المخرج', versionNote: 'وصف التعديل', noArtifacts: 'لا توجد مخرجات بعد. احفظ رداً من المحادثة كمخرج.',
     noSearchResults: 'لا نتائج.', searchInFiles: 'ملف', searchInMemory: 'ذاكرة',
+    images: 'الصور', imagePrompt: 'وصف الصورة', generateImage: 'توليد صورة', imageSize: 'الحجم',
+    noImages: 'لا توجد صور بعد. اكتب وصفاً وولّد أول صورة.', generatingImage: 'جارٍ توليد الصورة…', view: 'عرض',
   },
   en: {
     tagline: 'An intelligent completion platform — from idea to finished work',
@@ -87,6 +89,8 @@ const I18N = {
     saveArtifact: 'Save as artifact', newVersion: 'New version', download: 'Download', version: 'v',
     artifactName: 'Artifact name', versionNote: 'Change note', noArtifacts: 'No artifacts yet. Save a chat reply as an artifact.',
     noSearchResults: 'No results.', searchInFiles: 'file', searchInMemory: 'memory',
+    images: 'Images', imagePrompt: 'Image prompt', generateImage: 'Generate image', imageSize: 'Size',
+    noImages: 'No images yet. Describe one and generate the first.', generatingImage: 'Generating image…', view: 'View',
   },
 };
 
@@ -97,6 +101,7 @@ const state = {
   projects: [],
   project: null,
   tab: 'chat',
+  images: [],
   messages: [],
   conversationId: null,
   conversations: [],
@@ -184,7 +189,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -258,6 +263,37 @@ async function tabContentHtml() {
         <div class="chat-input-row">
           <textarea class="input" id="chat-input" placeholder="${t('sendMessage')}"></textarea>
           <button class="btn btn-primary" id="send-btn">${t('sendMessage')}</button>
+        </div>
+      </div>`;
+    }
+    case 'images': {
+      await loadImages();
+      return `
+      <div class="card">
+        <h3>${t('images')}</h3>
+        <div class="chat-input-row" style="margin:var(--space-4) 0">
+          <textarea class="input" id="image-prompt" rows="2" placeholder="${t('imagePrompt')}"></textarea>
+        </div>
+        <div class="chat-input-row" style="margin-bottom:12px">
+          <select class="input" id="image-size" style="max-width:160px">
+            <option value="1024x1024">1024 × 1024</option>
+            <option value="1024x1792">1024 × 1792</option>
+            <option value="1792x1024">1792 × 1024</option>
+          </select>
+          <button class="btn btn-primary" id="generate-image-btn">${t('generateImage')}</button>
+        </div>
+        <div id="images-list">
+          ${state.images.length === 0 ? `<div class="empty-state">${t('noImages')}</div>` : `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px">` + state.images.map((img) => `
+            <div class="card" style="padding:8px;margin:0">
+              <a href="${API.fileUrl(`/api/artifacts/${img.id}/image`)}" target="_blank" rel="noopener">
+                <img src="${API.fileUrl(`/api/artifacts/${img.id}/image`)}" alt="${esc(img.name)}" style="width:100%;height:140px;object-fit:cover;border-radius:6px" />
+              </a>
+              <div style="margin-top:6px;font-size:.78rem;color:var(--text-muted)">${esc(img.name)}</div>
+              <div style="display:flex;gap:6px;margin-top:6px">
+                <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${img.id}/image`)}" download>${t('download')}</a>
+                <button class="btn btn-sm btn-danger" data-del-artifact="${img.id}">${t('deleteFile')}</button>
+              </div>
+            </div>`).join('') + '</div>'}
         </div>
       </div>`;
     }
@@ -413,6 +449,12 @@ async function loadArtifacts() {
   state.artifacts = data.artifacts || [];
 }
 
+async function loadImages() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/images`);
+  state.images = data.images || [];
+}
+
 async function loadModels() {
   if (state.models.length) return;
   const data = await API.get('/api/models');
@@ -551,6 +593,28 @@ async function uploadFile() {
   });
   toast(t('toastSaved'));
   render();
+}
+
+async function generateImage() {
+  const promptEl = document.getElementById('image-prompt');
+  const sizeEl = document.getElementById('image-size');
+  const btn = document.getElementById('generate-image-btn');
+  const prompt = promptEl.value.trim();
+  if (!prompt) { toast(t('toastError')); return; }
+  btn.disabled = true;
+  btn.textContent = t('generatingImage');
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/images`, {
+      prompt, size: sizeEl.value,
+    });
+    state.images.unshift(data.artifact);
+    toast(t('toastSaved'));
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+    btn.disabled = false;
+    btn.textContent = t('generateImage');
+  }
 }
 
 async function addMemory() {
@@ -704,6 +768,8 @@ function wireApp() {
   }
   const uploadBtn = document.getElementById('upload-btn');
   if (uploadBtn) uploadBtn.onclick = uploadFile;
+  const generateBtn = document.getElementById('generate-image-btn');
+  if (generateBtn) generateBtn.onclick = generateImage;
   const addMemoryBtn = document.getElementById('add-memory-btn');
   if (addMemoryBtn) addMemoryBtn.onclick = addMemory;
   const searchBtn = document.getElementById('search-btn');

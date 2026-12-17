@@ -20,6 +20,7 @@ This repository contains the working platform built per the master engineering d
 - **Gateway expansion** — provider health checks, retries with exponential backoff, structured JSON outputs, per-task routing profiles (quality/balanced/economy).
 - **Cost budgets & Multi-Model Evaluation** — soft budgets per user/project with pre/post warnings, and `mme` running the top-3 external models in parallel scored by a deterministic heuristic.
 - **Tool calling** — `useTools` offers four server-side project tools (knowledge search, memory list, file list, file read) executed by the orchestrator in a bounded model → tools → model loop.
+- **Image generation (Creative Studio, tranche 1)** — media providers registered in an `ImageGateway` (ranked chain, size filtering, retries, fallback), OpenAI-compatible images adapter, images stored as `image` artifacts with usage/budget accounting and a web gallery. No local fallback by design: an unconfigured deployment returns an honest 503.
 - **Unified data layer** — repository code targets the dialect-neutral `DataStore` interface; SQLite driver fully tested; **real migrations**: one ordered registry for both dialects, a `schema_migrations` ledger, transactional pending-only application, and safe convergence of pre-existing databases. `GET /api/health` reports the live schema state.
 - **Usage transparency** — per-call records: provider, model, tokens, credits, latency; user-visible summaries and a credits balance.
 - **Web client** — Arabic-first RTL (English LTR included), dark/light themes with the NOVA design tokens, landing page, auth, dashboard, project workspace (chat / files / memory / history / artifacts / usage). Every button calls a real API endpoint — no decorative UI.
@@ -54,7 +55,7 @@ npm test           # 76 unit + integration tests
 
 ## Honest limitations (not yet built)
 
-Creative studio, coding sandbox, agents/automation, video/audio, integrations, billing, admin console, MFA, and multi-tenant organizations are **not** implemented in this phase — see ROADMAP. The local engine is deterministic and labeled as such in its outputs; it does not pretend to be a large language model.
+Creative studio image **editing**, branding kit, presentations/infographic templates, coding sandbox, agents/automation, video/audio, integrations, billing, admin console, MFA, and multi-tenant organizations are **not** implemented in this phase — see ROADMAP. The local engine is deterministic and labeled as such in its outputs; it does not pretend to be a large language model, and it cannot generate images (the image endpoints need a configured media provider, otherwise they answer 503).
 
 Also honest, at the data/export level: PDF export embeds the full Amiri font per file (no subsetting) with presentation-forms Arabic shaping — GSUB/GPOS refinements and full UAX #9 bidi are not implemented, so inspect one Arabic export on first deployment; and the Postgres driver (`PostgresStore`, `NOVA_DB_DRIVER=postgres`) is unit-tested against a fake pool but never exercised against a live Postgres server in CI — SQLite is the fully tested driver.
 
