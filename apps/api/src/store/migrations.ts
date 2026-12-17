@@ -1,0 +1,349 @@
+import { DatabaseSync } from 'node:sqlite';
+import { DataStore, MigrationInfo, MigrationStatus } from './types.js';
+
+/**
+ * Real, versioned schema migrations (Phase 4, repository unification).
+ *
+ * One ordered registry is the single source of truth for both dialects. Every
+ * migration carries a monotonically increasing version, a name, SQLite SQL
+ * (plus optional procedural guards) and PostgreSQL SQL. Applied versions are
+ * recorded in a `schema_migrations` ledger per database, and only pending
+ * migrations run at open time, each inside its own transaction.
+ *
+ * Convergence for pre-ledger databases: migrations 1-4 are the schema that
+ * shipped in Phases 1-3, written idempotently (IF NOT EXISTS plus explicit
+ * column-exists guards). An existing database from an earlier NOVA release
+ * therefore converges safely: statements re-run as no-ops and the ledger
+ * back-fills, without touching any data.
+ */
+
+export interface MigrationDefinition {
+  version: number;
+  name: string;
+  /** SQLite: raw SQL statements executed in order. */
+  sqliteSql?: string[];
+  /** SQLite: procedural steps that need guards or fallbacks (ALTER guards, FTS probe). */
+  sqliteProcedural?: (db: DatabaseSync) => void;
+  /** PostgreSQL: raw SQL statements executed in order. */
+  postgresSql?: string[];
+}
+
+export const MIGRATIONS: MigrationDefinition[] = [
+  {
+    version: 1,
+    name: 'base-schema',
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'user',
+        credits REAL NOT NULL DEFAULT 1000,
+        locale TEXT NOT NULL DEFAULT 'ar',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id);
+
+      CREATE TABLE IF NOT EXISTS conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id);
+      CREATE INDEX IF NOT EXISTS idx_conv_project ON conversations(project_id);
+
+      CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user','assistant','system')),
+        content TEXT NOT NULL,
+        model TEXT,
+        provider TEXT,
+        task_kind TEXT,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        cost_credits REAL NOT NULL DEFAULT 0,
+        latency_ms INTEGER,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id);
+
+      CREATE TABLE IF NOT EXISTS project_memory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('decision','requirement','preference','fact','issue')),
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        UNIQUE(project_id, kind, key)
+      );
+
+      CREATE TABLE IF NOT EXISTS files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        content_text TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS artifacts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS usage_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        task_kind TEXT NOT NULL,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        cost_credits REAL NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id);
+
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        action TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', credits DOUBLE PRECISION NOT NULL DEFAULT 1000, locale TEXT NOT NULL DEFAULT 'ar', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+      'CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());',
+      "CREATE TABLE IF NOT EXISTS projects (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id);",
+      "CREATE TABLE IF NOT EXISTS conversations (id BIGSERIAL PRIMARY KEY, project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id); CREATE INDEX IF NOT EXISTS idx_conv_project ON conversations(project_id);",
+      "CREATE TABLE IF NOT EXISTS messages (id BIGSERIAL PRIMARY KEY, conversation_id BIGINT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('user','assistant','system')), content TEXT NOT NULL, model TEXT, provider TEXT, task_kind TEXT, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, latency_ms INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id);",
+      "CREATE TABLE IF NOT EXISTS project_memory (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('decision','requirement','preference','fact','issue')), key TEXT NOT NULL, value TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(project_id, kind, key));",
+      "CREATE TABLE IF NOT EXISTS files (id BIGSERIAL PRIMARY KEY, project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL, size BIGINT NOT NULL, content_text TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+      "CREATE TABLE IF NOT EXISTS artifacts (id BIGSERIAL PRIMARY KEY, project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE, conversation_id BIGINT REFERENCES conversations(id) ON DELETE SET NULL, kind TEXT NOT NULL, name TEXT NOT NULL, content TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+      "CREATE TABLE IF NOT EXISTS usage_events (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL, model TEXT NOT NULL, task_kind TEXT NOT NULL, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id);",
+      "CREATE TABLE IF NOT EXISTS audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE SET NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+    ],
+  },
+  {
+    version: 2,
+    name: 'artifact-versioning',
+    // SQLite cannot ADD COLUMN IF NOT EXISTS: guard on PRAGMA table_info.
+    sqliteProcedural: (db: DatabaseSync) => {
+      const artifactCols = (db.prepare('PRAGMA table_info(artifacts)').all() as Array<{ name: string }>).map((c) => c.name);
+      if (!artifactCols.includes('version')) {
+        db.exec('ALTER TABLE artifacts ADD COLUMN version INTEGER NOT NULL DEFAULT 1;');
+      }
+      if (!artifactCols.includes('updated_at')) {
+        db.exec("ALTER TABLE artifacts ADD COLUMN updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'));");
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS artifact_versions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          artifact_id INTEGER NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+          version INTEGER NOT NULL,
+          content TEXT NOT NULL,
+          note TEXT NOT NULL DEFAULT '',
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          UNIQUE(artifact_id, version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_artifact_versions ON artifact_versions(artifact_id);
+      `);
+    },
+    postgresSql: [
+      'CREATE TABLE IF NOT EXISTS artifact_versions (id BIGSERIAL PRIMARY KEY, artifact_id BIGINT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT \'\', created_by BIGINT REFERENCES users(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(artifact_id, version));',
+    ],
+  },
+  {
+    version: 3,
+    name: 'knowledge-fts',
+    // FTS5 is optional at build level: creation failures degrade the platform
+    // to the LIKE search fallback instead of failing startup.
+    sqliteProcedural: (db: DatabaseSync) => {
+      let fts = false;
+      try {
+        db.exec(`
+          CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
+            kind UNINDEXED,
+            ref_id UNINDEXED,
+            project_id UNINDEXED,
+            title,
+            content
+          );
+        `);
+        fts = true;
+      } catch {
+        fts = false; // FTS5 unavailable: search falls back to LIKE (see search.ts)
+      }
+
+      if (fts) {
+        db.exec(`
+          CREATE TRIGGER IF NOT EXISTS files_fts_ai AFTER INSERT ON files BEGIN
+            INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+            VALUES ('file', new.id, new.project_id, new.name, new.content_text);
+          END;
+          CREATE TRIGGER IF NOT EXISTS files_fts_ad AFTER DELETE ON files BEGIN
+            DELETE FROM knowledge_fts WHERE kind = 'file' AND ref_id = old.id;
+          END;
+          CREATE TRIGGER IF NOT EXISTS files_fts_au AFTER UPDATE ON files BEGIN
+            DELETE FROM knowledge_fts WHERE kind = 'file' AND ref_id = old.id;
+            INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+            VALUES ('file', new.id, new.project_id, new.name, new.content_text);
+          END;
+          CREATE TRIGGER IF NOT EXISTS memory_fts_ai AFTER INSERT ON project_memory BEGIN
+            INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+            VALUES ('memory', new.id, new.project_id, new.kind || ': ' || new.key, new.value);
+          END;
+          CREATE TRIGGER IF NOT EXISTS memory_fts_ad AFTER DELETE ON project_memory BEGIN
+            DELETE FROM knowledge_fts WHERE kind = 'memory' AND ref_id = old.id;
+          END;
+          CREATE TRIGGER IF NOT EXISTS memory_fts_au AFTER UPDATE ON project_memory BEGIN
+            DELETE FROM knowledge_fts WHERE kind = 'memory' AND ref_id = old.id;
+            INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+            VALUES ('memory', new.id, new.project_id, new.kind || ': ' || new.key, new.value);
+          END;
+        `);
+        // backfill existing rows (idempotent)
+        db.exec(`
+          INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+          SELECT 'file', f.id, f.project_id, f.name, f.content_text FROM files f
+          WHERE NOT EXISTS (SELECT 1 FROM knowledge_fts k WHERE k.kind = 'file' AND k.ref_id = f.id);
+          INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+          SELECT 'memory', m.id, m.project_id, m.kind || ': ' || m.key, m.value FROM project_memory m
+          WHERE NOT EXISTS (SELECT 1 FROM knowledge_fts k WHERE k.kind = 'memory' AND k.ref_id = m.id);
+        `);
+      }
+    },
+    // Postgres full-text: GIN index over files, consulted by the search layer
+    // once the PostgresStore driver ships (LIKE fallback is used until then).
+    postgresSql: [
+      "CREATE INDEX IF NOT EXISTS idx_files_fts ON files USING gin (to_tsvector('simple', content_text));",
+    ],
+  },
+  {
+    version: 4,
+    name: 'cost-budgets',
+    sqliteProcedural: (db: DatabaseSync) => {
+      const userCols = (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name);
+      if (!userCols.includes('budget_credits')) {
+        db.exec('ALTER TABLE users ADD COLUMN budget_credits REAL;');
+      }
+      const projectCols = (db.prepare('PRAGMA table_info(projects)').all() as Array<{ name: string }>).map((c) => c.name);
+      if (!projectCols.includes('budget_credits')) {
+        db.exec('ALTER TABLE projects ADD COLUMN budget_credits REAL;');
+      }
+    },
+    postgresSql: [
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
+      'ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
+    ],
+  },
+];
+
+export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;
+
+/** Whether the FTS5 knowledge index is available on this SQLite build. */
+export function ftsProbe(db: DatabaseSync): boolean {
+  try {
+    db.prepare('SELECT 1 FROM knowledge_fts LIMIT 1').get();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Apply every pending migration to a SQLite database, each inside its own
+ * transaction, recording applied versions in the schema_migrations ledger.
+ * Safe to call on every open: already-applied versions are skipped.
+ */
+export function applyMigrations(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  const applied = new Set(
+    (db.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: number }>).map((r) => r.version)
+  );
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.version)) continue;
+    db.exec('BEGIN');
+    try {
+      for (const sql of migration.sqliteSql ?? []) db.exec(sql);
+      migration.sqliteProcedural?.(db);
+      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
+        .run(migration.version, migration.name, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* connection already unwound */ }
+      throw err;
+    }
+  }
+}
+
+/**
+ * Ledger + drift report against the shared registry, via the unified store
+ * interface so the same function serves both drivers and /api/health.
+ */
+export function migrationStatus(store: DataStore): MigrationStatus {
+  // Portable ledger DDL (no dialect-specific defaults; timestamps are written
+  // explicitly as ISO-8601 strings), so the same statement serves both drivers.
+  store.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  const appliedRows = store.all<{ version: number; name: string; applied_at: string }>(
+    'SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC'
+  );
+  const appliedVersions = new Set(appliedRows.map((r) => r.version));
+  const applied: MigrationInfo[] = appliedRows.map((r) => ({ version: r.version, name: r.name, appliedAt: r.applied_at }));
+  const pending: MigrationInfo[] = MIGRATIONS
+    .filter((m) => !appliedVersions.has(m.version))
+    .map((m) => ({ version: m.version, name: m.name }));
+  return {
+    driver: store.dialect,
+    applied,
+    pending,
+    latest: LATEST_MIGRATION_VERSION,
+    upToDate: pending.length === 0,
+  };
+}

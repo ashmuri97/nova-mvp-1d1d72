@@ -1,5 +1,5 @@
 /**
- * PostgreSQL data-layer option (Phase 2).
+ * PostgreSQL data-layer option (Phase 4: repository unification, schema side).
  *
  * The platform ships with zero runtime dependencies and uses SQLite
  * (node:sqlite) by default. When NOVA_DB_DRIVER=postgres is set, this
@@ -11,38 +11,32 @@
  *   NOVA_PG_URL=postgres://user:pass@host:5432/nova   (or standard PG* vars)
  *   npm i pg   (in apps/api, only for Postgres deployments)
  *
- * The schema below mirrors the SQLite migrations in ../db.ts one-to-one, so
- * either driver can serve the same repository code. The repository layer
- * (auth.ts, routes, orchestrator) is being migrated onto this interface in
- * Phase 3; in Phase 2 the SQLite path remains the default and fully tested
- * implementation, and this module ships the schema + connection factory used
- * by the migration in progress.
+ * Phase-4 status, honestly stated:
+ * - The schema is fully versioned through the same migration registry as
+ *   SQLite (./migrations.ts), recorded in the same schema_migrations ledger
+ *   and applied in order by openPostgres below.
+ * - Repository code now targets the dialect-neutral DataStore interface
+ *   (./types.ts) with portable SQL, so the remaining step to serve Postgres
+ *   traffic is the async PostgresStore driver (a follow-up tranche: the pg
+ *   client is async while the current request path is synchronous).
+ * - No live Postgres server is exercised in CI; this module is compiled and
+ *   reviewed but not integration-tested here.
  */
+
+import { MIGRATIONS } from './migrations.js';
 
 export interface PostgresOptions {
   connectionString?: string;
   schema?: string;
 }
 
-export const POSTGRES_MIGRATIONS = [
-  "CREATE TABLE IF NOT EXISTS users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', credits DOUBLE PRECISION NOT NULL DEFAULT 1000, locale TEXT NOT NULL DEFAULT 'ar', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
-  'CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());',
-  "CREATE TABLE IF NOT EXISTS projects (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id);",
-  "CREATE TABLE IF NOT EXISTS conversations (id BIGSERIAL PRIMARY KEY, project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id); CREATE INDEX IF NOT EXISTS idx_conv_project ON conversations(project_id);",
-  "CREATE TABLE IF NOT EXISTS messages (id BIGSERIAL PRIMARY KEY, conversation_id BIGINT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('user','assistant','system')), content TEXT NOT NULL, model TEXT, provider TEXT, task_kind TEXT, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, latency_ms INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id);",
-  "CREATE TABLE IF NOT EXISTS project_memory (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('decision','requirement','preference','fact','issue')), key TEXT NOT NULL, value TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(project_id, kind, key));",
-  "CREATE TABLE IF NOT EXISTS files (id BIGSERIAL PRIMARY KEY, project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL, size BIGINT NOT NULL, content_text TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
-  "CREATE TABLE IF NOT EXISTS artifacts (id BIGSERIAL PRIMARY KEY, project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE, conversation_id BIGINT REFERENCES conversations(id) ON DELETE SET NULL, kind TEXT NOT NULL, name TEXT NOT NULL, content TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE TABLE IF NOT EXISTS artifact_versions (id BIGSERIAL PRIMARY KEY, artifact_id BIGINT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_by BIGINT REFERENCES users(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(artifact_id, version));",
-  'CREATE TABLE IF NOT EXISTS usage_events (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL, model TEXT NOT NULL, task_kind TEXT NOT NULL, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id);',
-  "CREATE TABLE IF NOT EXISTS audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE SET NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
-  "CREATE INDEX IF NOT EXISTS idx_files_fts ON files USING gin (to_tsvector('simple', content_text));",
-  // Phase 3, tranche 2: cost budgets (nullable soft limits; SQLite adds them via ALTER in ../db.ts)
-  'ALTER TABLE users ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
-  'ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
-];
+/** Ledger DDL: identical shape to the SQLite ledger (portable types, explicit ISO timestamps). */
+const SCHEMA_MIGRATIONS_DDL =
+  'CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL);';
 
 /**
- * Open a Postgres pool and run the migrations.
+ * Open a Postgres pool and apply pending registry migrations in order,
+ * recording each applied version in the schema_migrations ledger.
  * Returns the pg Pool; the caller owns closing it.
  */
 export async function openPostgres(options: PostgresOptions = {}): Promise<unknown> {
@@ -52,7 +46,10 @@ export async function openPostgres(options: PostgresOptions = {}): Promise<unkno
   const driverModule = 'pg';
   const pgModule = (await import(driverModule)) as {
     Pool: new (cfg: unknown) => {
-      connect: () => Promise<{ query: (sql: string) => Promise<unknown>; release: () => void }>;
+      connect: () => Promise<{
+        query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
+        release: () => void;
+      }>;
     };
   };
   const pool = new pgModule.Pool({
@@ -60,8 +57,25 @@ export async function openPostgres(options: PostgresOptions = {}): Promise<unkno
   });
   const client = await pool.connect();
   try {
-    for (const migration of POSTGRES_MIGRATIONS) {
-      await client.query(migration);
+    await client.query(SCHEMA_MIGRATIONS_DDL);
+    const appliedRows = (await client.query('SELECT version FROM schema_migrations')).rows as Array<{ version: number }>;
+    const applied = new Set(appliedRows.map((r) => Number(r.version)));
+    for (const migration of MIGRATIONS) {
+      if (applied.has(migration.version)) continue;
+      await client.query('BEGIN');
+      try {
+        for (const statement of migration.postgresSql ?? []) {
+          await client.query(statement);
+        }
+        await client.query(
+          'INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, now())',
+          [migration.version, migration.name]
+        );
+        await client.query('COMMIT');
+      } catch (err) {
+        try { await client.query('ROLLBACK'); } catch { /* connection already unwound */ }
+        throw err;
+      }
     }
   } finally {
     client.release();
