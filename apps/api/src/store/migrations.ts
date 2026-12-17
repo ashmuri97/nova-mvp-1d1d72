@@ -294,6 +294,53 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS branding_kits (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT '', colors TEXT NOT NULL DEFAULT '[]', fonts TEXT NOT NULL DEFAULT '[]', tone TEXT NOT NULL DEFAULT '', assets TEXT NOT NULL DEFAULT '[]', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_branding_project ON branding_kits(project_id);",
     ],
   },
+  {
+    // Development Studio tranche 5: git-style snapshot history. Commits carry
+    // real git object hashes (blob/tree/commit, sha1 of git's exact object
+    // format), so an export zips a genuine .git repository. Blobs are the
+    // files' extracted text (the layer analysis/tests/review work on), deduped
+    // by content hash. History is linear: one parent, single branch.
+    version: 6,
+    name: 'git-snapshots',
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS project_commits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        message TEXT NOT NULL,
+        parent_id INTEGER REFERENCES project_commits(id) ON DELETE SET NULL,
+        tree_sha TEXT NOT NULL,
+        git_sha TEXT NOT NULL UNIQUE,
+        author_name TEXT NOT NULL,
+        author_email TEXT NOT NULL,
+        files_count INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_commits_project ON project_commits(project_id);
+      CREATE TABLE IF NOT EXISTS commit_files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        commit_id INTEGER NOT NULL REFERENCES project_commits(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        mime TEXT NOT NULL DEFAULT '',
+        blob_hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        UNIQUE(commit_id, name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_commit_files_commit ON commit_files(commit_id);
+      CREATE TABLE IF NOT EXISTS commit_blobs (
+        hash TEXT PRIMARY KEY,
+        size INTEGER NOT NULL,
+        content TEXT NOT NULL
+      );
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS project_commits (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, message TEXT NOT NULL, parent_id BIGINT REFERENCES project_commits(id) ON DELETE SET NULL, tree_sha TEXT NOT NULL, git_sha TEXT NOT NULL UNIQUE, author_name TEXT NOT NULL, author_email TEXT NOT NULL, files_count INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_commits_project ON project_commits(project_id);",
+      "CREATE TABLE IF NOT EXISTS commit_files (id BIGSERIAL PRIMARY KEY, commit_id BIGINT NOT NULL REFERENCES project_commits(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', blob_hash TEXT NOT NULL, size BIGINT NOT NULL, UNIQUE(commit_id, name)); CREATE INDEX IF NOT EXISTS idx_commit_files_commit ON commit_files(commit_id);",
+      "CREATE TABLE IF NOT EXISTS commit_blobs (hash TEXT PRIMARY KEY, size BIGINT NOT NULL, content TEXT NOT NULL);",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;

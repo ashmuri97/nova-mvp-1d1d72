@@ -39,10 +39,10 @@ async function seededProject(db: DataStore, email: string): Promise<{ userId: nu
 
 test('migration 5 creates branding_kits and lands in the ledger for both registries', async () => {
   const versions = MIGRATIONS.map((m) => m.version);
-  assert.equal(versions[versions.length - 1], 5, 'branding-kit is the latest registered migration');
+  assert.ok(versions.includes(5), 'branding-kit is a registered migration');
   const db = freshDb();
   const status = await migrationStatus(db);
-  assert.equal(status.latest, 5);
+  assert.equal(status.latest, versions[versions.length - 1]);
   assert.equal(status.upToDate, true);
   assert.ok(status.applied.some((m) => m.version === 5 && m.name === 'branding-kit'), 'version 5 is applied and named');
   const row = await db.all<{ project_id: number }>('SELECT project_id FROM branding_kits');
