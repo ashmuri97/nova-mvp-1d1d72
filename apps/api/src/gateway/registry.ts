@@ -3,6 +3,7 @@ import { createLocalModel } from './local-engine.js';
 import { createOpenAiCompatibleModel } from './openai-adapter.js';
 import { makeDescriptor } from './util.js';
 import { Language } from '../language.js';
+import { StreamCallback, isStreamingCapable } from './streaming.js';
 
 /**
  * Unified Model Gateway.
@@ -57,6 +58,38 @@ export class ModelGateway {
     for (const model of chain) {
       try {
         return await model.complete(req);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw new Error(
+      `All models failed for task ${req.taskKind}: ${lastError instanceof Error ? lastError.message : String(lastError)}`
+    );
+  }
+
+  /**
+   * Streaming completion: uses the model's native `stream` when available,
+   * otherwise delivers `complete()` as a single delta. Falls back down the
+   * ranked chain on failure, exactly like complete().
+   */
+  async completeStream(
+    req: CompletionRequest,
+    onDelta: StreamCallback,
+    opts: { preferCost?: boolean } = {}
+  ): Promise<CompletionResult> {
+    const chain = this.route(req.taskKind, req.language, opts);
+    if (chain.length === 0) {
+      throw new Error(`No enabled model supports task kind: ${req.taskKind}`);
+    }
+    let lastError: unknown = null;
+    for (const model of chain) {
+      try {
+        if (isStreamingCapable(model)) {
+          return await model.stream(req, onDelta);
+        }
+        const result = await model.complete(req);
+        onDelta(result.text);
+        return result;
       } catch (err) {
         lastError = err;
       }
