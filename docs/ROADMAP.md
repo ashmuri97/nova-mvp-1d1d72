@@ -56,9 +56,11 @@ Known Phase-2 limitations (honest):
 - ✅ Phase-4 test suite (registry integrity, fresh/legacy ledger convergence, reopen idempotency, interface + transaction semantics, budget/search through the interface, /api/health schema report)
 - ✅ PostgresStore async driver over the unified interface — `src/store/postgres.ts` now serves live traffic behind `NOVA_DB_DRIVER=postgres`: the whole `DataStore` interface is asynchronous (SQLite resolves immediately), `?` placeholders translate to `$n` outside string literals, `insert()` appends `RETURNING id`, and transactions check out a dedicated client bound per async context (concurrency-safe; nested transactions rejected). Honest limitations: no live Postgres server is exercised in CI — the driver is unit-tested against an injected fake pool (placeholder translation, RETURNING id, transaction binding/rollback, migration runner), so a real Postgres deployment should run the full suite against its server once; `capabilities.fts` is false on this driver, knowledge search uses the portable LIKE fallback (LIKE is case-sensitive on Postgres for ASCII, Arabic unaffected).
 
+- ✅ Embedded Unicode (Arabic-capable) font for PDF export — Amiri Regular 1.002 (SIL OFL, `src/exports/fonts/`) is embedded in every PDF as a CIDFontType2 with Identity-H encoding; Arabic text is shaped via Unicode presentation forms (`src/exports/arabic.ts`), laid out with a simplified run-based bidi algorithm (RTL lines right-aligned), wrapped with real font metrics, and mapped back to Unicode via a ToUnicode CMap. Honest limitations: the full font is embedded (no subsetting, ~431 KB per PDF); shaping is presentation-forms based (Amiri maps 140/144 in cmap; the 4 gaps are unassigned codepoints) — GSUB calligraphic alternates, GPOS mark positioning and kerning are not applied (harakat render as zero-advance overlays); the bidi algorithm is run-based, not full UAX #9; and CI verifies structure (valid xref, embedded stream equals the source font, glyph ids match the cmap) — it does not render pixels, so a first real deployment should eyeball one Arabic export.
+
 ## Next
 
-- Embedded Unicode (Arabic-capable) font for PDF export — waiting on a font file (Amiri / Noto Naskh Arabic TTF)
+(nothing blocked — Phase 4 Creative Studio is next)
 
 ## Phase 4 — Creative Studio
 
