@@ -56,7 +56,7 @@ npm test           # 76 unit + integration tests
 
 Creative studio, coding sandbox, agents/automation, video/audio, integrations, billing, admin console, MFA, and multi-tenant organizations are **not** implemented in this phase — see ROADMAP. The local engine is deterministic and labeled as such in its outputs; it does not pretend to be a large language model.
 
-Also honest, at the data/export level: PDF export still uses the core Helvetica font (Arabic text is sanitized until an embedded Unicode font lands — waiting on a font file); and the Postgres driver (`PostgresStore`, `NOVA_DB_DRIVER=postgres`) is unit-tested against a fake pool but never exercised against a live Postgres server in CI — SQLite is the fully tested driver.
+Also honest, at the data/export level: PDF export embeds the full Amiri font per file (no subsetting) with presentation-forms Arabic shaping — GSUB/GPOS refinements and full UAX #9 bidi are not implemented, so inspect one Arabic export on first deployment; and the Postgres driver (`PostgresStore`, `NOVA_DB_DRIVER=postgres`) is unit-tested against a fake pool but never exercised against a live Postgres server in CI — SQLite is the fully tested driver.
 
 ## License
 

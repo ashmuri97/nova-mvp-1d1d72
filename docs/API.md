@@ -98,7 +98,7 @@ Backed by SQLite FTS5 with BM25 ranking (unicode61 tokenizer; Arabic and Latin s
 | GET | `/api/artifacts/:id/download?version=n` | raw Markdown download (head when version omitted) |
 | GET | `/api/artifacts/:id/export/:format?version=n` | binary export; format ∈ md / docx / pdf / xlsx |
 
-Export notes: DOCX and XLSX are valid OOXML packages built by a zero-dependency ZIP writer; PDF uses the PDF 1.4 core Helvetica font, which covers Latin scripts only in this phase (non-Latin characters are sanitized; Arabic-capable embedded fonts are planned). DOCX/XLSX/MD exports keep full Unicode.
+Export notes: DOCX and XLSX are valid OOXML packages built by a zero-dependency ZIP writer; PDF embeds the Amiri Regular font (SIL OFL) as a CIDFontType2 with Identity-H encoding, shapes Arabic through Unicode presentation forms, lays lines out with a simplified run-based bidi algorithm (RTL lines right-aligned) and wraps with real font metrics, with a ToUnicode CMap for text extraction. Honest limits: the full font ships in every PDF (no subsetting, ~431 KB per file); GSUB calligraphic alternates, GPOS mark positioning and kerning are not applied (harakat overlay at zero advance); the bidi algorithm is run-based, not full UAX #9. DOCX/XLSX/MD exports keep full Unicode.
 
 ## Storage backends — Phase 2, unified in the data-layer tranche
 

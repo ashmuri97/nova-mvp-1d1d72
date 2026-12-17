@@ -52,6 +52,7 @@ Version 0.2 — updated through the data-layer unification (repository code on t
 - **ADR-003 Local Economy Engine as permanent fallback.** Routing always ends with the deterministic local engine, so a dead/expensive provider never makes the platform unusable — a non-negotiable principle of the directive.
 - **ADR-004 Memory is structured rows, not a text blob.** Typed entries (`decision|requirement|preference|fact|issue`) with upsert semantics, user-editable and deletable — satisfying the "viewable, editable, deletable" memory requirement.
 - **ADR-005 Sessions in the database, not JWTs.** Server-side revocation (logout), expiry cleanup, no secret rotation problem in this phase.
+- **ADR-006 Amiri (SIL OFL) embedded in the PDF exporter.** The zero-dependency PDF writer embeds the full Amiri Regular TTF (carried as a base64 source constant in `src/exports/fonts/`, license alongside) as CIDFontType2/Identity-H; Arabic shaping uses presentation forms (Amiri maps them in cmap) and a run-based bidi layout (`src/exports/arabic.ts`), avoiding a GSUB/GPOS shaper while keeping honest limits documented in API.md (no subsetting, no calligraphic alternates, no full UAX #9).
 
 ## Data model
 
