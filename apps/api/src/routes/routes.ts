@@ -13,6 +13,7 @@ import { generateProjectImage, listProjectImages, getImageArtifactPng, editProje
 import { runProjectCode } from '../devstudio/service.js';
 import { analyzeRepository, listProjectAnalyses } from '../devstudio/analysis.js';
 import { generateProjectTests, listProjectTestSuites } from '../devstudio/testgen.js';
+import { reviewProjectCode, listProjectReviews } from '../devstudio/review.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -570,6 +571,27 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
     const language = locale?.locale === 'en' ? 'en' : 'ar';
     return generateProjectTests(db, gateway, user.id, project.id, b, language);
+  });
+
+  // ---------- Development Studio: code review agent (Phase 5, tranche 4) ----------
+  // A single-pass model review with an explicit perspective mandate and a
+  // verdict; every finding must quote the snapshot verbatim and the quote is
+  // verified mechanically — unverified citations are flagged, never trusted.
+  // Honest scope: no Phase 6 agent runtime (roles, permissions, budgets,
+  // approval gates) is claimed here.
+  router.get('/api/projects/:id/reviews', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { reviews: await listProjectReviews(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/review', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { target?: unknown; perspective?: unknown; focus?: unknown };
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return reviewProjectCode(db, gateway, user.id, project.id, b, language);
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------

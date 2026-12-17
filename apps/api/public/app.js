@@ -77,6 +77,14 @@ const I18N = {
     testsNotes: 'ملاحظات', testsCases: 'الحالات', testsExecution: 'التنفيذ', testsRan: 'حالات منفذة', testsOk: 'نجحت', testsFailed: 'فشلت',
     caseOk: 'نجحت', caseFailed: 'فشلت', caseSyntax: 'خطأ برمجي', caseTimeout: 'انتهت المهلة',
     previousTestSuites: 'الاختبارات السابقة', testsView: 'عرض',
+    review: 'وكيل المراجعة', reviewHint: 'مراجعة كود نموذجية بتفويض منظور (عام/أمان/أداء/صيانة) مع حكم صريح — كل ملاحظة تقتبس نصاً من اللقطة والاقتباس يُتحقق منه آلياً: غير الموجود يُعلَّم بوضوح ولا يُوثَّق. جولة واحدة من نموذج، لا زمن وكلات المرحلة 6.',
+    reviewTarget: 'الملف الهدف', reviewWholeRepo: 'كل الملفات (لقطة المستودع)', reviewPerspective: 'المنظور',
+    perspectiveGeneral: 'عام', perspectiveSecurity: 'الأمان', perspectivePerformance: 'الأداء', perspectiveMaintainability: 'قابلية الصيانة',
+    runReview: 'مراجعة الآن', runningReview: 'جارٍ المراجعة…', noReviewYet: 'لا توجد مراجعة بعد. ارفع ملفات المشروع في تبويب «الملفات» ثم شغّل المراجعة.',
+    reviewSummary: 'خلاصة المراجعة', reviewFindings: 'الملاحظات', reviewSuggestions: 'الاقتراحات',
+    verdictApprove: 'موافقة', verdictRequestChanges: 'طلب تعديلات', verdictComment: 'ملاحظات',
+    quoteVerified: 'اقتباس موثَّق', quoteUnverified: 'اقتباس غير موجود في اللقطة — غير موثَّق',
+    reviewQuotes: 'الاقتباسات الموثَّقة', previousReviews: 'المراجعات السابقة', reviewView: 'عرض',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -136,6 +144,14 @@ const I18N = {
     testsNotes: 'Notes', testsCases: 'Cases', testsExecution: 'Execution', testsRan: 'cases run', testsOk: 'ok', testsFailed: 'failed',
     caseOk: 'ok', caseFailed: 'failed', caseSyntax: 'broken code', caseTimeout: 'timed out',
     previousTestSuites: 'Previous test suites', testsView: 'View',
+    review: 'Review agent', reviewHint: 'A model-driven code review with an explicit perspective mandate (general/security/performance/maintainability) and a clear verdict — every finding must quote the snapshot verbatim and the quote is verified mechanically: a missing citation is flagged, never trusted. One model pass, not the Phase 6 agent runtime.',
+    reviewTarget: 'Target file', reviewWholeRepo: 'All files (repository snapshot)', reviewPerspective: 'Perspective',
+    perspectiveGeneral: 'General', perspectiveSecurity: 'Security', perspectivePerformance: 'Performance', perspectiveMaintainability: 'Maintainability',
+    runReview: 'Review', runningReview: 'Reviewing…', noReviewYet: 'No review yet. Upload project files in the Files tab, then run the review.',
+    reviewSummary: 'Review summary', reviewFindings: 'Findings', reviewSuggestions: 'Suggestions',
+    verdictApprove: 'approve', verdictRequestChanges: 'request changes', verdictComment: 'comment',
+    quoteVerified: 'verified quote', quoteUnverified: 'quote not found in the snapshot — unverified',
+    reviewQuotes: 'Verified quotes', previousReviews: 'Previous reviews', reviewView: 'View',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -159,6 +175,8 @@ const state = {
   analyses: [],
   testgenResult: null,
   testSuites: [],
+  reviewResult: null,
+  reviews: [],
   messages: [],
   conversationId: null,
   conversations: [],
@@ -246,7 +264,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -550,6 +568,69 @@ async function tabContentHtml() {
               <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
             </div>
             <button class="btn btn-sm btn-primary" data-view-suite="${x.id}">${t('testsView')}</button>
+          </div>`).join('')}
+        </div>
+      </div>`;
+    }
+    case 'review': {
+      const rep = state.reviewResult;
+      const review = rep ? rep.review : null;
+      const verdictLabel = (v) => v === 'approve' ? t('verdictApprove') : v === 'request_changes' ? t('verdictRequestChanges') : t('verdictComment');
+      const sevLabel = (s) => s === 'critical' ? t('severityCritical') : s === 'warning' ? t('severityWarning') : t('severityInfo');
+      await loadFiles();
+      await loadReviews();
+      return `
+      <div class="card">
+        <h3>${t('review')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('reviewHint')}</div>
+        <div class="chat-input-row" style="margin-bottom:8px">
+          <select class="input" id="review-target">
+            <option value="">${t('reviewWholeRepo')}</option>
+            ${state.files.map((f) => `<option value="${esc(f.name)}" ${review && review.target === f.name ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
+          </select>
+          <select class="input" id="review-perspective">
+            <option value="general">${t('perspectiveGeneral')}</option>
+            <option value="security" ${review && review.perspective === 'security' ? 'selected' : ''}>${t('perspectiveSecurity')}</option>
+            <option value="performance" ${review && review.perspective === 'performance' ? 'selected' : ''}>${t('perspectivePerformance')}</option>
+            <option value="maintainability" ${review && review.perspective === 'maintainability' ? 'selected' : ''}>${t('perspectiveMaintainability')}</option>
+          </select>
+          <button class="btn btn-primary" id="run-review-btn">${t('runReview')}</button>
+        </div>
+        <div id="review-result" style="margin-top:12px">
+          ${!review ? `<div class="empty-state">${t('noReviewYet')}</div>` : `
+          <div><span class="badge" style="font-size:.85rem">${verdictLabel(review.verdict)}</span>
+            <span class="meta" style="color:var(--text-muted);font-size:.78rem">${t('reviewPerspective')}: ${t(review.perspective === 'security' ? 'perspectiveSecurity' : review.perspective === 'performance' ? 'perspectivePerformance' : review.perspective === 'maintainability' ? 'perspectiveMaintainability' : 'perspectiveGeneral')}</span>
+            ${rep.verification ? `<span class="meta" style="color:var(--text-muted);font-size:.78rem"> • ${t('reviewQuotes')}: ${rep.verification.quotesVerified}/${rep.verification.findingsTotal}</span>` : ''}
+          </div>
+          <h4>${t('reviewSummary')}</h4>
+          <p>${esc(review.summary)}</p>
+          <h4>${t('reviewFindings')}</h4>
+          ${(review.findings || []).length ? review.findings.map((f) => `
+          <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div>
+              <span class="badge">${sevLabel(f.severity)}</span> <strong>${esc(f.area || '—')}</strong>
+              ${f.quoteVerified
+                ? `<span class="badge">${t('quoteVerified')}${f.quoteFile ? ` · ${esc(f.quoteFile)}` : ''}</span>`
+                : `<span class="badge" style="color:#e0785f">${t('quoteUnverified')}</span>`}
+            </div>
+            <blockquote style="margin:0;border-inline-start:3px solid var(--border, #2a2f3d);padding:4px 10px;direction:ltr;text-align:left;font-family:monospace;font-size:.78rem;white-space:pre-wrap">${esc(f.quote)}</blockquote>
+            <div>${esc(f.description)}</div>
+            ${f.suggestion ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">→ ${esc(f.suggestion)}</div>` : ''}
+          </div>`).join('') : `<div class="empty-state">${t('analysisNoFindings')}</div>`}
+          ${(review.suggestions || []).length ? `
+          <h4>${t('reviewSuggestions')}</h4>
+          <ul>${review.suggestions.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+          ${rep.context ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('analysisContext')}: ${rep.context.includedFiles}/${rep.context.totalFiles} ${t('analysisIncluded')} • ${rep.context.truncatedFiles} ${t('analysisTruncated')} • ${rep.context.skippedFiles} ${t('analysisSkipped')}</div>` : ''}
+        `}
+        </div>
+        <h4 style="margin-top:16px">${t('previousReviews')}</h4>
+        <div id="reviews-list">
+          ${state.reviews.length === 0 ? `<div class="empty-state">—</div>` : state.reviews.map((x) => `
+          <div class="file-row">
+            <div><strong>${esc(x.name)}</strong>
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
+            </div>
+            <button class="btn btn-sm btn-primary" data-view-review="${x.id}">${t('reviewView')}</button>
           </div>`).join('')}
         </div>
       </div>`;
@@ -950,423 +1031,3 @@ async function runAnalysis() {
   if (!state.project) { toast(t('toastError')); return; }
   if (btn) { btn.disabled = true; btn.textContent = t('runningAnalysis'); }
   try {
-    const data = await API.post(`/api/projects/${state.project.id}/analyze`, { focus });
-    state.analysisResult = { analysis: data.analysis, context: data.context };
-    state.analyses.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
-    toast(t('toastSaved'));
-  } catch (err) {
-    toast(err.message || t('toastError'));
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = t('runAnalysis'); }
-    render();
-  }
-}
-
-async function viewAnalysis(id) {
-  try {
-    const data = await API.get(`/api/artifacts/${id}`);
-    const content = typeof data.content === 'string' ? data.content : '';
-    const analysis = JSON.parse(content);
-    state.analysisResult = {
-      analysis,
-      context: analysis.files
-        ? { totalFiles: analysis.files.total, includedFiles: analysis.files.included, truncatedFiles: analysis.files.truncated, skippedFiles: analysis.files.skipped }
-        : null,
-    };
-    render();
-  } catch (err) {
-    toast(err.message || t('toastError'));
-  }
-}
-
-/* Development Studio (tranche 3): model-driven test generation. Generated
-   cases run in the sandbox server-side; the last report rides state so
-   re-renders keep it, and past suites load from the server. */
-async function loadTestSuites() {
-  if (!state.project) return;
-  const data = await API.get(`/api/projects/${state.project.id}/tests`);
-  state.testSuites = data.suites || [];
-}
-
-async function generateTests() {
-  const targetEl = document.getElementById('testgen-target');
-  const btn = document.getElementById('generate-tests-btn');
-  const target = targetEl ? targetEl.value : '';
-  if (!state.project) { toast(t('toastError')); return; }
-  if (btn) { btn.disabled = true; btn.textContent = t('generatingTests'); }
-  try {
-    const data = await API.post(`/api/projects/${state.project.id}/tests/generate`, { target: target || undefined });
-    state.testgenResult = { suite: data.suite, context: data.context, execution: data.execution };
-    state.testSuites.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
-    toast(t('toastSaved'));
-  } catch (err) {
-    toast(err.message || t('toastError'));
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = t('generateTests'); }
-    render();
-  }
-}
-
-async function viewTestSuite(id) {
-  try {
-    const data = await API.get(`/api/artifacts/${id}`);
-    const content = typeof data.content === 'string' ? data.content : '';
-    const suite = JSON.parse(content);
-    state.testgenResult = {
-      suite,
-      context: suite.files
-        ? { totalFiles: suite.files.total, includedFiles: suite.files.included, truncatedFiles: suite.files.truncated, skippedFiles: suite.files.skipped }
-        : null,
-      execution: suite.cases
-        ? { casesRun: suite.cases.length, casesOk: suite.cases.filter((c) => c.outcome && c.outcome.ok).length, casesFailed: suite.cases.filter((c) => c.outcome && !c.outcome.ok).length }
-        : null,
-    };
-    render();
-  } catch (err) {
-    toast(err.message || t('toastError'));
-  }
-}
-
-async function generateDeck() {
-  const topicEl = document.getElementById('deck-topic');
-  const templateEl = document.getElementById('deck-template');
-  const btn = document.getElementById('generate-deck-btn');
-  const topic = topicEl.value.trim();
-  if (!topic || !state.project) { toast(t('toastError')); return; }
-  btn.disabled = true;
-  btn.textContent = t('generatingDeck');
-  try {
-    const data = await API.post(`/api/projects/${state.project.id}/decks`, {
-      templateId: templateEl.value, topic,
-    });
-    state.decks.unshift({
-      id: data.artifact.id,
-      name: data.artifact.name,
-      kind: 'deck',
-      version: data.artifact.version,
-      updated_at: data.artifact.createdAt,
-    });
-    toast(t('toastSaved'));
-    render();
-  } catch (err) {
-    const msg = String(err.message || '');
-    toast(msg.includes('template') || msg.includes('502') ? t('deckFailed') : (msg || t('toastError')));
-    btn.disabled = false;
-    btn.textContent = t('generateDeck');
-  }
-}
-
-function addBrandColorRow() {
-  const wrap = document.getElementById('brand-colors');
-  if (!wrap) return;
-  const html = `
-    <div class="brand-color-row" style="display:grid;grid-template-columns:1fr 140px 44px;gap:8px;margin-bottom:8px">
-      <input class="input" data-color-name placeholder="${t('brandColorName')}" />
-      <input class="input" data-color-hex value="#000000" placeholder="#RRGGBB" />
-      <span class="badge" data-color-swatch style="background:#000000;width:100%;display:inline-block">&nbsp;</span>
-    </div>`;
-  wrap.insertAdjacentHTML('beforeend', html);
-  const rows = wrap.querySelectorAll('.brand-color-row');
-  const hexInput = rows[rows.length - 1].querySelector('[data-color-hex]');
-  hexInput.addEventListener('input', () => {
-    const sw = rows[rows.length - 1].querySelector('[data-color-swatch]');
-    if (/^#[0-9a-fA-F]{6}$/.test(hexInput.value.trim())) sw.style.background = hexInput.value.trim();
-  });
-  hexInput.focus();
-}
-
-function addBrandAssetRow() {
-  const wrap = document.getElementById('brand-assets');
-  if (!wrap) return;
-  wrap.insertAdjacentHTML('beforeend', `
-    <div class="brand-asset-row" style="display:grid;grid-template-columns:1fr 130px 2fr;gap:8px;margin-bottom:8px">
-      <input class="input" data-asset-name placeholder="${t('brandName')}" />
-      <select class="input" data-asset-kind">
-        ${['logo', 'image', 'icon'].map((k) => `<option value="${k}">${t('brandKinds')[k]}</option>`).join('')}
-      </select>
-      <select class="input" data-asset-file>
-        <option value="">— ${t('assetFile')} —</option>
-        ${state.files.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}
-      </select>
-    </div>`);
-}
-
-async function saveBranding() {
-  const btn = document.getElementById('save-branding-btn');
-  const colors = [...document.querySelectorAll('.brand-color-row')].map((row) => ({
-    name: row.querySelector('[data-color-name]').value.trim(),
-    hex: row.querySelector('[data-color-hex]').value.trim(),
-  })).filter((c) => c.hex);
-  const assets = [...document.querySelectorAll('.brand-asset-row')].map((row) => {
-    const a = {
-      name: row.querySelector('[data-asset-name]').value.trim(),
-      kind: row.querySelector('[data-asset-kind]').value,
-    };
-    const fileId = row.querySelector('[data-asset-file]').value;
-    if (fileId) a.fileId = Number(fileId);
-    return a;
-  }).filter((a) => a.name);
-  btn.disabled = true;
-  try {
-    await API.request(`/api/projects/${state.project.id}/branding`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        name: document.getElementById('brand-name').value.trim(),
-        colors,
-        fonts: document.getElementById('brand-fonts').value.split(',').map((f) => f.trim()).filter(Boolean),
-        tone: document.getElementById('brand-tone').value.trim(),
-        assets,
-      }),
-    });
-    toast(t('toastSaved'));
-    await loadBranding();
-    render();
-  } catch (err) {
-    toast(err.message || t('toastError'));
-    btn.disabled = false;
-  }
-}
-
-async function addMemory() {
-  const kind = document.getElementById('memory-kind').value;
-  const key = document.getElementById('memory-key').value.trim();
-  const value = document.getElementById('memory-value').value.trim();
-  if (!key || !value) { toast(t('toastError')); return; }
-  await API.post(`/api/projects/${state.project.id}/memory`, { kind, key, value });
-  toast(t('toastSaved'));
-  render();
-}
-
-async function loadUsage() {
-  const body = document.getElementById('usage-body');
-  const loading = document.getElementById('usage-loading');
-  try {
-    const data = await API.get('/api/usage/summary');
-    if (loading) loading.remove();
-    const totalCalls = data.byProvider.reduce((a, r) => a + r.calls, 0);
-    const totalTokens = data.byProvider.reduce((a, r) => a + (r.tokens_in + r.tokens_out), 0);
-    body.innerHTML = `
-      <div class="stat-cards">
-        <div class="stat-card"><div class="value">${data.credits.toFixed(1)}</div><div class="label">${t('credits')}</div></div>
-        <div class="stat-card"><div class="value">${totalCalls}</div><div class="label">${t('calls')}</div></div>
-        <div class="stat-card"><div class="value">${totalTokens}</div><div class="label">${t('tokens')}</div></div>
-      </div>
-      ${data.byProvider.length === 0 ? '<div class="empty-state">—</div>' : `
-      <table class="data">
-        <thead><tr><th>Provider</th><th>Model</th><th>${t('calls')}</th><th>${t('tokens')}</th><th>${t('costLabel')}</th><th>${t('latencyLabel')}</th></tr></thead>
-        <tbody>${data.byProvider.map((r) => `
-          <tr><td>${esc(r.provider)}</td><td>${esc(r.model)}</td><td>${r.calls}</td>
-          <td>${r.tokens_in + r.tokens_out}</td><td>${Number(r.cost_credits).toFixed(3)}</td><td>${Math.round(r.avg_latency_ms)}ms</td></tr>`).join('')}
-        </tbody>
-      </table>`}`;
-  } catch (err) {
-    if (loading) loading.textContent = err.message;
-  }
-}
-
-/* ---------- render & events ---------- */
-
-function render() {
-  applyLangTheme();
-  const app = document.getElementById('app');
-  if (!API.token) {
-    app.innerHTML = state.authMode === 'register' || state.authMode === 'login'
-      ? authHtml(state.authMode || 'login')
-      : landingHtml();
-    wireCommon();
-    wireLanding();
-    return;
-  }
-  appHtml().then((html) => {
-    app.innerHTML = html;
-    wireCommon();
-    wireApp();
-    if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
-  }).catch((err) => {
-    if (err.message && (err.message.includes('401') || err.message.toLowerCase().includes('authentication'))) {
-      API.token = null;
-      localStorage.removeItem('nova_token');
-      state.user = null;
-      render();
-    } else {
-      toast(err.message || t('toastError'));
-    }
-  });
-}
-
-function wireCommon() {
-  const langBtn = document.getElementById('lang-btn');
-  if (langBtn) langBtn.onclick = () => setLang(state.lang === 'ar' ? 'en' : 'ar');
-  const themeBtn = document.getElementById('theme-btn');
-  if (themeBtn) themeBtn.onclick = () => setTheme(state.theme === 'dark' ? 'light' : 'dark');
-  const logoutBtn = document.getElementById('logout-btn');
-  if (logoutBtn) logoutBtn.onclick = async () => {
-    try { await API.post('/api/auth/logout'); } catch (_) { /* ignore */ }
-    API.token = null;
-    localStorage.removeItem('nova_token');
-    state.user = null;
-    state.project = null;
-    render();
-  };
-}
-
-function wireLanding() {
-  const start = document.getElementById('start-btn');
-  if (start) start.onclick = () => { state.authMode = 'login'; render(); };
-  const authForm = document.getElementById('auth-form');
-  if (authForm) {
-    authForm.onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(authForm);
-      const mode = state.authMode || 'login';
-      const errorEl = document.getElementById('auth-error');
-      errorEl.classList.add('hidden');
-      try {
-        const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-        const body = { email: fd.get('email'), password: fd.get('password') };
-        if (mode === 'register') body.name = fd.get('name');
-        const data = await API.post(path, body);
-        API.token = data.token;
-        localStorage.setItem('nova_token', data.token);
-        state.user = data.user;
-        await loadProjects();
-        state.authMode = null;
-        render();
-      } catch (err) {
-        errorEl.textContent = err.message;
-        errorEl.classList.remove('hidden');
-      }
-    };
-  }
-  document.querySelectorAll('.auth-tabs button').forEach((b) => {
-    b.onclick = () => { state.authMode = b.dataset.mode; render(); };
-  });
-}
-
-function wireApp() {
-  document.querySelectorAll('[data-nav]').forEach((b) => {
-    b.onclick = () => { state.nav = b.dataset.nav; state.project = null; render(); };
-  });
-  document.querySelectorAll('[data-project]').forEach((b) => {
-    b.onclick = () => openProject(b.dataset.project);
-  });
-  document.querySelectorAll('[data-tab]').forEach((b) => {
-    b.onclick = () => { state.tab = b.dataset.tab; if (b.dataset.tab !== 'artifacts') state.searchResults = null; render(); };
-  });
-  document.querySelectorAll('[data-conv]').forEach((b) => {
-    b.onclick = () => openConversation(b.dataset.conv);
-  });
-  const newProjectBtns = [document.getElementById('new-project-btn'), document.getElementById('new-project-btn2')];
-  newProjectBtns.forEach((btn) => {
-    if (!btn) return;
-    btn.onclick = async () => {
-      const name = prompt(t('projectName'));
-      if (!name) return;
-      const description = prompt(t('projectDesc')) || '';
-      await API.post('/api/projects', { name, description });
-      await loadProjects();
-      render();
-    };
-  });
-  const sendBtn = document.getElementById('send-btn');
-  if (sendBtn) {
-    sendBtn.onclick = sendMessage;
-    const input = document.getElementById('chat-input');
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
-    });
-  }
-  const uploadBtn = document.getElementById('upload-btn');
-  if (uploadBtn) uploadBtn.onclick = uploadFile;
-  const generateBtn = document.getElementById('generate-image-btn');
-  if (generateBtn) generateBtn.onclick = generateImage;
-  document.querySelectorAll('[data-edit-image]').forEach((b) => {
-    b.onclick = () => { state.editingImageId = Number(b.dataset.editImage); render(); };
-  });
-  const applyEditBtn = document.getElementById('apply-edit-btn');
-  if (applyEditBtn) applyEditBtn.onclick = () => applyEditImage(Number(applyEditBtn.dataset.applyEdit));
-  const cancelEditBtn = document.getElementById('cancel-edit-btn');
-  if (cancelEditBtn) cancelEditBtn.onclick = () => { state.editingImageId = null; render(); };
-  const generateDeckBtn = document.getElementById('generate-deck-btn');
-  if (generateDeckBtn) generateDeckBtn.onclick = generateDeck;
-  const runCodeBtn = document.getElementById('run-code-btn');
-  if (runCodeBtn) runCodeBtn.onclick = runCode;
-  const codeInputEl = document.getElementById('code-input');
-  if (codeInputEl) codeInputEl.oninput = () => { state.codeInput = codeInputEl.value; };
-  const analyzeBtn = document.getElementById('analyze-btn');
-  if (analyzeBtn) analyzeBtn.onclick = runAnalysis;
-  const analysisFocusEl = document.getElementById('analysis-focus');
-  if (analysisFocusEl) analysisFocusEl.oninput = () => { state.analysisFocus = analysisFocusEl.value; };
-  document.querySelectorAll('[data-view-analysis]').forEach((b) => { b.onclick = () => viewAnalysis(Number(b.dataset.viewAnalysis)); });
-  const generateTestsBtn = document.getElementById('generate-tests-btn');
-  if (generateTestsBtn) generateTestsBtn.onclick = generateTests;
-  document.querySelectorAll('[data-view-suite]').forEach((b) => { b.onclick = () => viewTestSuite(Number(b.dataset.viewSuite)); });
-  const deckTemplateSel = document.getElementById('deck-template');
-  if (deckTemplateSel) {
-    deckTemplateSel.onchange = () => {
-      const descEl = document.getElementById('deck-template-desc');
-      const tpl = state.deckTemplates.find((x) => x.id === deckTemplateSel.value);
-      if (descEl && tpl) descEl.textContent = state.lang === 'en' ? tpl.descEn : tpl.descAr;
-    };
-  }
-  const addColorBtn = document.getElementById('add-color-btn');
-  if (addColorBtn) addColorBtn.onclick = addBrandColorRow;
-  const addAssetBtn = document.getElementById('add-asset-btn');
-  if (addAssetBtn) addAssetBtn.onclick = addBrandAssetRow;
-  const saveBrandingBtn = document.getElementById('save-branding-btn');
-  if (saveBrandingBtn) saveBrandingBtn.onclick = saveBranding;
-  const addMemoryBtn = document.getElementById('add-memory-btn');
-  if (addMemoryBtn) addMemoryBtn.onclick = addMemory;
-  const searchBtn = document.getElementById('search-btn');
-  if (searchBtn) {
-    searchBtn.onclick = runSearch;
-    const sInput = document.getElementById('search-input');
-    sInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
-  }
-  document.querySelectorAll('[data-save-artifact]').forEach((b) => {
-    b.onclick = () => saveArtifact(b.dataset.saveArtifact);
-  });
-  document.querySelectorAll('[data-new-version]').forEach((b) => {
-    b.onclick = () => newArtifactVersion(b.dataset.newVersion);
-  });
-  document.querySelectorAll('[data-del-file]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm(t('confirmDelete'))) return;
-      await API.del(`/api/files/${b.dataset.delFile}`);
-      render();
-    };
-  });
-  document.querySelectorAll('[data-del-memory]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm(t('confirmDelete'))) return;
-      await API.del(`/api/projects/${state.project.id}/memory/${b.dataset.delMemory}`);
-      render();
-    };
-  });
-  document.querySelectorAll('[data-del-artifact]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm(t('confirmDelete'))) return;
-      await API.del(`/api/artifacts/${b.dataset.delArtifact}`);
-      render();
-    };
-  });
-  const backBtn = document.getElementById('back-chat-btn');
-  if (backBtn) backBtn.onclick = () => { state.tab = 'chat'; state.conversationId = null; state.messages = []; render(); };
-}
-
-/* ---------- boot ---------- */
-
-(async function boot() {
-  applyLangTheme();
-  if (API.token) {
-    try {
-      state.user = await API.get('/api/me');
-      await loadProjects();
-      await loadModels();
-    } catch (_) {
-      API.token = null;
-      localStorage.removeItem('nova_token');
-    }
-  }
-  render();
-})();
