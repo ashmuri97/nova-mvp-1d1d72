@@ -82,9 +82,13 @@ Known Phase-2 limitations (honest):
 
 - ✅ Repository analysis (model-driven) — `src/devstudio/analysis.ts` analyzes the files uploaded to a project: `buildRepositorySnapshot()` caps what the model sees (≤ 40 files, ≤ 6 000 chars per file, ≤ 60 000 chars overall) and reports included/truncated/skipped counts honestly, `buildAnalysisPrompt()` produces a strict JSON-outline prompt in the request's language (optional `focus` question ≤ 1 000 chars), and `validateAnalysisDocument()` checks the answer structurally — a non-object answer or a missing summary fails with a clear 502 and nothing is stored (the deck/image no-fallback policy), while over-length text is trimmed, lists capped (≤ 8 languages, ≤ 10 stack, ≤ 12 findings, ≤ 8 suggestions), unknown severities degrade to `info`, and findings without a description are dropped rather than invented. A valid analysis is stored as an artifact of kind `analysis` (JSON content + `artifact_versions` row), accounted as `repository_analysis` in `usage_events` plus a `repo.analyze` audit row, with the budget status riding the report. Routes: `POST /api/projects/:id/analyze`, `GET /api/projects/:id/analyses`; the web client gained an analysis tab (focus box, run, summary/languages/stack/findings/suggestions panel, previous analyses with view). Honest limitations: the "repository" is the extracted text of the project's uploaded files (binary formats lose fidelity at extraction, and the model sees only the capped snapshot — the counts ride the stored artifact so a capped analysis never presents itself as complete); the analysis needs a capable external provider (the local economy engine's envelope cannot fill the outline — an unconfigured deployment answers a clear 502 instead of fabricating one); and the validation checks the shape of the answer, not the technical accuracy of the findings — the analysis is advisory prose from a model.
 
+## Done — Phase 5 (Development Studio, tranche 3)
+
+- ✅ Test generation (model-driven, executed in the sandbox) — `src/devstudio/testgen.ts` asks the chat gateway for a strict JSON suite of **self-contained** test cases (no imports, no top-level await, the logic under test inlined by quoting the tranche-2 snapshot, optional target file that must belong to the project, optional focus ≤ 1 000 chars), then **executes every usable case in the tranche-1 sandbox** (`node:vm`, 1-second wall clock each) and records the outcome honestly per case: ran with its completion value, thrown failure, `SyntaxError` or `TimeoutError` — a failing or broken generated case is reported as-is, never hidden or "fixed". Structural mismatch (non-object answer, empty list, no usable case) fails with a clear 502 and nothing is stored; usable cases are capped (≤ 12, name ≤ 120, code ≤ 4 000). A valid suite is stored as an artifact of kind `tests` (JSON content + `artifact_versions` row), accounted as `test_generation` in `usage_events` plus a `tests.generate` audit row, with the budget status riding the report. Routes: `POST /api/projects/:id/tests/generate`, `GET /api/projects/:id/tests`; the web client gained a tests tab (target picker from the project's files, per-case outcome badges with code and error, previous suites with view). Honest limitations: **cases exercise a quoted copy of the target logic, never the live files** — the sandbox has no module system, so the model inlines the logic from the snapshot and drift between the snapshot and the real code is invisible to the run (the prompt demands the model say so in its notes); execution is the tranche-1 sandbox (synchronous only, defense against accidents, not a security boundary); captured console output is not persisted (only outcomes); generation needs a capable external provider (unconfigured deployments answer a clear 502 instead of fabricating a suite); and structural validation checks the shape of the cases, not their coverage or quality.
+
 ## Next
 
-(nothing blocked — remaining Development Studio items: test generation, review agent, git integration, then Phase 6)
+(nothing blocked — remaining Development Studio items: review agent, git integration, then Phase 6)
 
 ## Phase 4 — Creative Studio
 
@@ -96,7 +100,8 @@ Known Phase-2 limitations (honest):
 
 - ✅ Code workspace with sandboxed execution (tranche 1 above; node:vm-based isolation — containers not built, honestly)
 - ✅ Repository analysis, model-driven over a capped, honestly-counted snapshot (tranche 2 above)
-- Test generation, review agent
+- ✅ Test generation, model-driven and executed in the sandbox with honest per-case outcomes (tranche 3 above)
+- Review agent
 - Git integration
 
 ## Phase 6 — Agents & Automation
