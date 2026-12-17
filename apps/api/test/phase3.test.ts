@@ -217,7 +217,7 @@ function localGateway(): ModelGateway {
 
 test('orchestrator derives the routing profile from complexity and honors overrides', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'profile-user@example.com', 'password123', 'Tester');
+  const user = await registerUser(db, 'profile-user@example.com', 'password123', 'Tester');
   const orchestrator = new Orchestrator(db, localGateway());
 
   const short = await orchestrator.run(user.id, { goal: 'اشرح لي الموضوع' });
@@ -238,7 +238,7 @@ test('orchestrator derives the routing profile from complexity and honors overri
 
 test('orchestrator validates JSON responses for structured output requests', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'json-user@example.com', 'password123', 'Tester');
+  const user = await registerUser(db, 'json-user@example.com', 'password123', 'Tester');
 
   const good = new Orchestrator(db, localGateway());
   const okRun = await good.run(user.id, { goal: 'اكتب لي خطة لإطلاق منتج جديد كلياً', responseFormat: 'json' });

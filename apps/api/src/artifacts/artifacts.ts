@@ -14,14 +14,14 @@ export interface ArtifactRow {
 }
 
 /** Create an artifact (version 1) from a chat message. */
-export function createArtifactFromMessage(
+export async function createArtifactFromMessage(
   db: DataStore,
   userId: number,
   messageId: number,
   name: string,
   kind: string
-): ArtifactRow {
-  const msg = db.get<{ id: number; content: string; role: string; user_id: number; project_id: number | null; conv_id: number }>(
+): Promise<ArtifactRow> {
+  const msg = await db.get<{ id: number; content: string; role: string; user_id: number; project_id: number | null; conv_id: number }>(
     'SELECT m.id, m.content, m.role, c.user_id, c.project_id, c.id AS conv_id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?',
     [messageId]
   );
@@ -30,27 +30,27 @@ export function createArtifactFromMessage(
 
   const cleanName = name.trim() || ('artifact-' + messageId);
   const validKind = ['document', 'markdown', 'data', 'code'].includes(kind) ? kind : 'document';
-  const res = db.insert(
+  const res = await db.insert(
     'INSERT INTO artifacts (project_id, conversation_id, kind, name, content, version) VALUES (?, ?, ?, ?, ?, 1)',
     [msg.project_id, msg.conv_id, validKind, cleanName, msg.content]
   );
-  db.run(
+  await db.run(
     'INSERT INTO artifact_versions (artifact_id, version, content, note, created_by) VALUES (?, 1, ?, ?, ?)',
     [res.id, msg.content, 'initial version from chat', userId]
   );
-  db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+  await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
     userId, 'artifact.create', 'artifact ' + res.id + ' from message ' + messageId,
   ]);
   return getArtifact(db, userId, res.id);
 }
 
-export function listArtifacts(db: DataStore, projectId: number): ArtifactRow[] {
+export async function listArtifacts(db: DataStore, projectId: number): Promise<ArtifactRow[]> {
   return db.all<ArtifactRow>('SELECT * FROM artifacts WHERE project_id = ? ORDER BY updated_at DESC', [projectId]);
 }
 
 /** Ownership: via the owning project or the owning conversation. */
-export function getArtifactOwned(db: DataStore, userId: number, artifactId: number): ArtifactRow {
-  const artifact = db.get<ArtifactRow>(
+export async function getArtifactOwned(db: DataStore, userId: number, artifactId: number): Promise<ArtifactRow> {
+  const artifact = await db.get<ArtifactRow>(
     'SELECT a.* FROM artifacts a LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN conversations c ON c.id = a.conversation_id WHERE a.id = ? AND (p.user_id = ? OR c.user_id = ?)',
     [artifactId, userId, userId]
   );
@@ -58,9 +58,9 @@ export function getArtifactOwned(db: DataStore, userId: number, artifactId: numb
   return artifact;
 }
 
-export function getArtifact(db: DataStore, userId: number, artifactId: number): ArtifactRow {
-  const artifact = getArtifactOwned(db, userId, artifactId);
-  const versions = db.all(
+export async function getArtifact(db: DataStore, userId: number, artifactId: number): Promise<ArtifactRow> {
+  const artifact = await getArtifactOwned(db, userId, artifactId);
+  const versions = await db.all(
     'SELECT id, artifact_id, version, note, created_by, created_at, length(content) AS size FROM artifact_versions WHERE artifact_id = ? ORDER BY version DESC',
     [artifact.id]
   );
@@ -68,36 +68,36 @@ export function getArtifact(db: DataStore, userId: number, artifactId: number): 
 }
 
 /** Add a new version of an artifact and update the head content. */
-export function addArtifactVersion(
+export async function addArtifactVersion(
   db: DataStore,
   userId: number,
   artifactId: number,
   content: string,
   note: string
-): ArtifactRow {
-  const artifact = getArtifactOwned(db, userId, artifactId);
+): Promise<ArtifactRow> {
+  const artifact = await getArtifactOwned(db, userId, artifactId);
   const clean = (content ?? '').trim();
   if (!clean) throw new HttpError(400, 'Content is required');
   const nextVersion = artifact.version + 1;
-  db.run('INSERT INTO artifact_versions (artifact_id, version, content, note, created_by) VALUES (?, ?, ?, ?, ?)', [
+  await db.run('INSERT INTO artifact_versions (artifact_id, version, content, note, created_by) VALUES (?, ?, ?, ?, ?)', [
     artifact.id, nextVersion, clean, (note ?? '').trim(), userId,
   ]);
   // Explicit ISO-8601 timestamp keeps the SQL portable across drivers.
-  db.run('UPDATE artifacts SET content = ?, version = ?, updated_at = ? WHERE id = ?', [
+  await db.run('UPDATE artifacts SET content = ?, version = ?, updated_at = ? WHERE id = ?', [
     clean, nextVersion, new Date().toISOString(), artifact.id,
   ]);
-  db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+  await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
     userId, 'artifact.version', 'artifact ' + artifact.id + ' version ' + nextVersion,
   ]);
   return getArtifact(db, userId, artifactId);
 }
 
-export function getVersionContent(db: DataStore, userId: number, artifactId: number, version?: number): { artifact: ArtifactRow; content: string } {
-  const artifact = getArtifactOwned(db, userId, artifactId);
+export async function getVersionContent(db: DataStore, userId: number, artifactId: number, version?: number): Promise<{ artifact: ArtifactRow; content: string }> {
+  const artifact = await getArtifactOwned(db, userId, artifactId);
   if (version === undefined || version === artifact.version) {
     return { artifact, content: artifact.content };
   }
-  const row = db.get<{ content: string }>(
+  const row = await db.get<{ content: string }>(
     'SELECT content FROM artifact_versions WHERE artifact_id = ? AND version = ?',
     [artifact.id, version]
   );
@@ -105,10 +105,10 @@ export function getVersionContent(db: DataStore, userId: number, artifactId: num
   return { artifact, content: row.content };
 }
 
-export function deleteArtifact(db: DataStore, userId: number, artifactId: number): void {
-  const artifact = getArtifactOwned(db, userId, artifactId);
-  db.run('DELETE FROM artifacts WHERE id = ?', [artifact.id]);
-  db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+export async function deleteArtifact(db: DataStore, userId: number, artifactId: number): Promise<void> {
+  const artifact = await getArtifactOwned(db, userId, artifactId);
+  await db.run('DELETE FROM artifacts WHERE id = ?', [artifact.id]);
+  await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
     userId, 'artifact.delete', 'artifact ' + artifact.id,
   ]);
 }

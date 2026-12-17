@@ -38,44 +38,44 @@ function assertBudgetValue(budget: number | null): void {
   }
 }
 
-export function getUserBudget(db: DataStore, userId: number): number | null {
-  const row = db
+export async function getUserBudget(db: DataStore, userId: number): Promise<number | null> {
+  const row = await db
     .get<{ budget_credits: number | null }>('SELECT budget_credits FROM users WHERE id = ?', [userId]);
   if (!row) throw new HttpError(404, 'User not found');
   return row.budget_credits ?? null;
 }
 
-export function setUserBudget(db: DataStore, userId: number, budget: number | null): void {
+export async function setUserBudget(db: DataStore, userId: number, budget: number | null): Promise<void> {
   assertBudgetValue(budget);
-  const row = db.get('SELECT id FROM users WHERE id = ?', [userId]);
+  const row = await db.get('SELECT id FROM users WHERE id = ?', [userId]);
   if (!row) throw new HttpError(404, 'User not found');
-  db.run('UPDATE users SET budget_credits = ? WHERE id = ?', [budget, userId]);
+  await db.run('UPDATE users SET budget_credits = ? WHERE id = ?', [budget, userId]);
 }
 
-export function getProjectBudget(db: DataStore, projectId: number): number | null {
-  const row = db
+export async function getProjectBudget(db: DataStore, projectId: number): Promise<number | null> {
+  const row = await db
     .get<{ budget_credits: number | null }>('SELECT budget_credits FROM projects WHERE id = ?', [projectId]);
   if (!row) throw new HttpError(404, 'Project not found');
   return row.budget_credits ?? null;
 }
 
-export function setProjectBudget(db: DataStore, projectId: number, budget: number | null): void {
+export async function setProjectBudget(db: DataStore, projectId: number, budget: number | null): Promise<void> {
   assertBudgetValue(budget);
-  const row = db.get('SELECT id FROM projects WHERE id = ?', [projectId]);
+  const row = await db.get('SELECT id FROM projects WHERE id = ?', [projectId]);
   if (!row) throw new HttpError(404, 'Project not found');
-  db.run('UPDATE projects SET budget_credits = ? WHERE id = ?', [budget, projectId]);
+  await db.run('UPDATE projects SET budget_credits = ? WHERE id = ?', [budget, projectId]);
 }
 
 /** Total credits spent by a user across all usage events. */
-export function userSpend(db: DataStore, userId: number): number {
-  const row = db
+export async function userSpend(db: DataStore, userId: number): Promise<number> {
+  const row = await db
     .get<{ spent: number }>('SELECT COALESCE(SUM(cost_credits), 0) AS spent FROM usage_events WHERE user_id = ?', [userId]);
   return row ? row.spent : 0;
 }
 
 /** Total credits spent inside one project (assistant messages of its conversations). */
-export function projectSpend(db: DataStore, projectId: number): number {
-  const row = db
+export async function projectSpend(db: DataStore, projectId: number): Promise<number> {
+  const row = await db
     .get<{ spent: number }>(
       `SELECT COALESCE(SUM(m.cost_credits), 0) AS spent
        FROM messages m JOIN conversations c ON c.id = m.conversation_id
@@ -86,9 +86,9 @@ export function projectSpend(db: DataStore, projectId: number): number {
 }
 
 /** Current per-scope budget status: the user always, the project when given. */
-export function budgetStatus(db: DataStore, userId: number, projectId?: number): BudgetScopeStatus[] {
-  const userLimit = getUserBudget(db, userId);
-  const userSpent = userSpend(db, userId);
+export async function budgetStatus(db: DataStore, userId: number, projectId?: number): Promise<BudgetScopeStatus[]> {
+  const userLimit = await getUserBudget(db, userId);
+  const userSpent = await userSpend(db, userId);
   const scopes: BudgetScopeStatus[] = [
     {
       scope: 'user',
@@ -98,8 +98,8 @@ export function budgetStatus(db: DataStore, userId: number, projectId?: number):
     },
   ];
   if (projectId !== undefined) {
-    const limit = getProjectBudget(db, projectId);
-    const spent = projectSpend(db, projectId);
+    const limit = await getProjectBudget(db, projectId);
+    const spent = await projectSpend(db, projectId);
     scopes.push({ scope: 'project', limit, spent, remaining: limit === null ? null : limit - spent });
   }
   return scopes;

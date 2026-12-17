@@ -1,11 +1,13 @@
 /**
- * Unified data-layer interface (Phase 4, repository unification).
+ * Unified data-layer interface (Phase 4, repository unification; async since
+ * the PostgresStore tranche).
  *
  * Repository code (auth, budgets, search, tools, artifacts, routes,
  * orchestrator) targets this interface only — never a concrete driver — so
- * the same repository code can be served by SQLite (fully implemented and
- * CI-tested in ./sqlite.ts) and later by PostgreSQL (./postgres.ts ships the
- * versioned schema; the async PostgresStore driver is the follow-up tranche).
+ * the same repository code is served by SQLite (fully implemented and
+ * CI-tested in ./sqlite.ts) and PostgreSQL (./postgres.ts). All operations are
+ * asynchronous: the pg client is inherently async, and the SQLite driver
+ * simply resolves immediately.
  *
  * Portability contract for repository SQL:
  * - Placeholders are positional `?`; the driver translates to its native form.
@@ -40,20 +42,23 @@ export interface DataStore {
   readonly capabilities: StoreCapabilities;
 
   /** SELECT a single row, or undefined when there is no match. */
-  get<T = Record<string, unknown>>(sql: string, params?: unknown[]): T | undefined;
+  get<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | undefined>;
   /** SELECT zero or more rows. */
-  all<T = Record<string, unknown>>(sql: string, params?: unknown[]): T[];
+  all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
   /** INSERT/UPDATE/DELETE that does not need the new row id. */
-  run(sql: string, params?: unknown[]): ExecResult;
+  run(sql: string, params?: unknown[]): Promise<ExecResult>;
   /** INSERT returning the new row id. */
-  insert(sql: string, params?: unknown[]): InsertResult;
-  /** Execute a script of one or more statements (migrations, pragmas). */
-  exec(sql: string): void;
+  insert(sql: string, params?: unknown[]): Promise<InsertResult>;
+  /** Execute a script of one or more statements (migrations, ledger DDL). */
+  exec(sql: string): Promise<void>;
   /**
    * Run fn inside a transaction: commit on success, roll back on any error.
-   * Re-throws the original error after rollback.
+   * Re-throws the original error after rollback. fn may be synchronous or
+   * asynchronous; the Postgres driver binds the transaction's statements to
+   * a dedicated client for the duration (async-context scoped), and the
+   * SQLite driver executes fn between BEGIN and COMMIT synchronously.
    */
-  transaction<T>(fn: () => T): T;
+  transaction<T>(fn: () => T | Promise<T>): Promise<T>;
 }
 
 /** One applied or pending schema migration. */

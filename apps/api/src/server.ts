@@ -3,6 +3,8 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDatabase } from './db.js';
+import { DataStore } from './store/types.js';
+import { openPostgresStore } from './store/postgres.js';
 import { createDefaultGateway } from './gateway/registry.js';
 import { buildRouter } from './routes/routes.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
@@ -11,7 +13,19 @@ const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'public');
 
-const db = openDatabase();
+// Driver selection: SQLite (default, zero-config) or Postgres via
+// NOVA_DB_DRIVER=postgres. Top-level await is fine (ESM, ES2022 target).
+async function openStore(): Promise<DataStore> {
+  if (process.env.NOVA_DB_DRIVER !== 'postgres') return openDatabase();
+  try {
+    return await openPostgresStore();
+  } catch (err) {
+    console.error('[nova] Failed to open the Postgres store. Is the "pg" package installed and NOVA_PG_URL / DATABASE_URL set?');
+    console.error(`[nova] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}
+const db = await openStore();
 const gateway = createDefaultGateway();
 const router = buildRouter(db, gateway);
 

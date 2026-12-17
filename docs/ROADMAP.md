@@ -52,12 +52,12 @@ Known Phase-2 limitations (honest):
 - ✅ SQLite driver over the interface (`src/store/sqlite.ts`, fully implemented and CI-tested) with a `prepare`/`raw` escape hatch for tests only
 - ✅ Real migrations — one ordered registry for both dialects (`src/store/migrations.ts`), a `schema_migrations` ledger per database, pending-only application each inside its own transaction, pre-ledger (legacy) databases converge as no-ops with the ledger back-filling, and `migrationStatus()` reporting applied/pending/latest
 - ✅ Schema state over HTTP — `GET /api/health` now reports driver, capabilities and the migration ledger
-- ✅ Postgres parity at the schema level — the same versioned registry drives `openPostgres` with its own ledger; honest limitation: the async `PostgresStore` driver that would serve live traffic is a follow-up tranche (the pg client is async while the current request path is synchronous), and no live Postgres server is exercised in CI
+- ✅ Postgres parity at the schema level — the same versioned registry drives the Postgres ledger (`applyPostgresMigrations`, `src/store/postgres.ts`); the async `PostgresStore` driver now exists as a follow-up tranche below
 - ✅ Phase-4 test suite (registry integrity, fresh/legacy ledger convergence, reopen idempotency, interface + transaction semantics, budget/search through the interface, /api/health schema report)
+- ✅ PostgresStore async driver over the unified interface — `src/store/postgres.ts` now serves live traffic behind `NOVA_DB_DRIVER=postgres`: the whole `DataStore` interface is asynchronous (SQLite resolves immediately), `?` placeholders translate to `$n` outside string literals, `insert()` appends `RETURNING id`, and transactions check out a dedicated client bound per async context (concurrency-safe; nested transactions rejected). Honest limitations: no live Postgres server is exercised in CI — the driver is unit-tested against an injected fake pool (placeholder translation, RETURNING id, transaction binding/rollback, migration runner), so a real Postgres deployment should run the full suite against its server once; `capabilities.fts` is false on this driver, knowledge search uses the portable LIKE fallback (LIKE is case-sensitive on Postgres for ASCII, Arabic unaffected).
 
 ## Next
 
-- PostgresStore async driver over the unified interface (completes Postgres traffic support)
 - Embedded Unicode (Arabic-capable) font for PDF export — waiting on a font file (Amiri / Noto Naskh Arabic TTF)
 
 ## Phase 4 — Creative Studio

@@ -84,32 +84,32 @@ test('openDatabase adds budget columns to fresh and legacy databases (idempotent
 
 // ---------- budget helpers ----------
 
-test('user and project budgets can be set, read and cleared with validation', () => {
+test('user and project budgets can be set, read and cleared with validation', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'budget-set@example.com', 'password123', 'T');
+  const user = await registerUser(db, 'budget-set@example.com', 'password123', 'T');
 
-  assert.equal(getUserBudget(db, user.id), null, 'no budget by default');
-  setUserBudget(db, user.id, 500);
-  assert.equal(getUserBudget(db, user.id), 500);
-  setUserBudget(db, user.id, null);
-  assert.equal(getUserBudget(db, user.id), null, 'null clears the budget');
-  assert.throws(() => setUserBudget(db, user.id, -5), 'negative budgets are rejected');
-  assert.throws(() => setUserBudget(db, user.id, Number.NaN), 'NaN budgets are rejected');
-  assert.throws(() => setUserBudget(db, 999999, 10), 'unknown users are rejected');
+  assert.equal(await getUserBudget(db, user.id), null, 'no budget by default');
+  await setUserBudget(db, user.id, 500);
+  assert.equal(await getUserBudget(db, user.id), 500);
+  await setUserBudget(db, user.id, null);
+  assert.equal(await getUserBudget(db, user.id), null, 'null clears the budget');
+  await assert.rejects(setUserBudget(db, user.id, -5), 'negative budgets are rejected');
+  await assert.rejects(setUserBudget(db, user.id, Number.NaN), 'NaN budgets are rejected');
+  await assert.rejects(setUserBudget(db, 999999, 10), 'unknown users are rejected');
 
   const res = db.prepare('INSERT INTO projects (user_id, name) VALUES (?, ?)').run(user.id, 'P');
   const pid = Number(res.lastInsertRowid);
-  assert.equal(getProjectBudget(db, pid), null);
-  setProjectBudget(db, pid, 250.5);
-  assert.equal(getProjectBudget(db, pid), 250.5);
-  setProjectBudget(db, pid, null);
-  assert.equal(getProjectBudget(db, pid), null);
-  assert.throws(() => setProjectBudget(db, pid, -1), 'negative project budgets are rejected');
+  assert.equal(await getProjectBudget(db, pid), null);
+  await setProjectBudget(db, pid, 250.5);
+  assert.equal(await getProjectBudget(db, pid), 250.5);
+  await setProjectBudget(db, pid, null);
+  assert.equal(await getProjectBudget(db, pid), null);
+  await assert.rejects(setProjectBudget(db, pid, -1), 'negative project budgets are rejected');
 });
 
-test('spend aggregates user usage events and project conversations', () => {
+test('spend aggregates user usage events and project conversations', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'budget-spend@example.com', 'password123', 'T');
+  const user = await registerUser(db, 'budget-spend@example.com', 'password123', 'T');
   const project = db.prepare('INSERT INTO projects (user_id, name) VALUES (?, ?)').run(user.id, 'P');
   const pid = Number(project.lastInsertRowid);
   const conv = db.prepare('INSERT INTO conversations (project_id, user_id, title) VALUES (?, ?, ?)').run(pid, user.id, 'c');
@@ -120,10 +120,10 @@ test('spend aggregates user usage events and project conversations', () => {
   db.prepare(`INSERT INTO messages (conversation_id, role, content, cost_credits) VALUES (?, 'assistant', 'x', ?)`).run(cid, 3);
   db.prepare(`INSERT INTO messages (conversation_id, role, content, cost_credits) VALUES (?, 'user', 'q', ?)`).run(cid, 0);
 
-  assert.equal(userSpend(db, user.id), 2, 'user spend sums usage events');
-  assert.equal(projectSpend(db, pid), 3, 'project spend sums assistant message costs of its conversations');
+  assert.equal(await userSpend(db, user.id), 2, 'user spend sums usage events');
+  assert.equal(await projectSpend(db, pid), 3, 'project spend sums assistant message costs of its conversations');
 
-  const statuses = budgetStatus(db, user.id, pid);
+  const statuses = await budgetStatus(db, user.id, pid);
   assert.equal(statuses.length, 2);
   assert.equal(statuses[0].scope, 'user');
   assert.equal(statuses[0].spent, 2);
@@ -131,7 +131,7 @@ test('spend aggregates user usage events and project conversations', () => {
   assert.equal(statuses[1].spent, 3);
 
   // Without a project only the user scope is reported.
-  assert.equal(budgetStatus(db, user.id).length, 1);
+  assert.equal((await budgetStatus(db, user.id)).length, 1);
 });
 
 test('budgetWarnings fire at the limit and near it, never without a budget', () => {
@@ -243,7 +243,7 @@ function mmeGateway(): ModelGateway {
 
 test('orchestrator runs MME when requested and reports evaluation and budget', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'mme-user@example.com', 'password123', 'T');
+  const user = await registerUser(db, 'mme-user@example.com', 'password123', 'T');
   const orchestrator = new Orchestrator(db, mmeGateway());
 
   const r = await orchestrator.run(user.id, { goal: 'اشرح لي الموضوع بالتفصيل', mme: true });
@@ -263,8 +263,8 @@ test('orchestrator runs MME when requested and reports evaluation and budget', a
 
 test('orchestrator warns without blocking when an operation exceeds the budget', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'budget-exceeded@example.com', 'password123', 'T');
-  setUserBudget(db, user.id, 1);
+  const user = await registerUser(db, 'budget-exceeded@example.com', 'password123', 'T');
+  await setUserBudget(db, user.id, 1);
   const gw = new ModelGateway({ maxRetries: 0 });
   gw.register(fakeModel('expensive', 9, 4, async () => baseCompletion(
     'شرح مفصل للموضوع:\n- النقطة الأولى مفصلة جداً\n- النقطة الثانية مفصلة جداً\n- النقطة الثالثة مفصلة جداً\n' + 'وهذا استطراد عربي طويل يضيف عمقاً للإجابة ويزيد حجمها. '.repeat(5), 4, 'expensive')
@@ -282,8 +282,8 @@ test('orchestrator warns without blocking when an operation exceeds the budget',
 
 test('orchestrator warns when spend approaches the budget (80%)', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'budget-near@example.com', 'password123', 'T');
-  setUserBudget(db, user.id, 10);
+  const user = await registerUser(db, 'budget-near@example.com', 'password123', 'T');
+  await setUserBudget(db, user.id, 10);
   const gw = new ModelGateway({ maxRetries: 0 });
   gw.register(fakeModel('mid-cost', 9, 8.5, async () => baseCompletion(
     'شرح مفصل للموضوع:\n- النقطة الأولى مفصلة جداً\n- النقطة الثانية مفصلة جداً\n- النقطة الثالثة مفصلة جداً\n' + 'وهذا استطراد عربي طويل يضيف عمقاً للإجابة ويزيد حجمها. '.repeat(5), 8.5, 'mid-cost')

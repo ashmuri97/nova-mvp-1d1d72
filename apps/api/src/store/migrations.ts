@@ -320,18 +320,19 @@ export function applyMigrations(db: DatabaseSync): void {
 /**
  * Ledger + drift report against the shared registry, via the unified store
  * interface so the same function serves both drivers and /api/health.
+ * Async since the PostgresStore tranche (the interface is async).
  */
-export function migrationStatus(store: DataStore): MigrationStatus {
+export async function migrationStatus(store: DataStore): Promise<MigrationStatus> {
   // Portable ledger DDL (no dialect-specific defaults; timestamps are written
   // explicitly as ISO-8601 strings), so the same statement serves both drivers.
-  store.exec(`
+  await store.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
       applied_at TEXT NOT NULL
     );
   `);
-  const appliedRows = store.all<{ version: number; name: string; applied_at: string }>(
+  const appliedRows = await store.all<{ version: number; name: string; applied_at: string }>(
     'SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC'
   );
   const appliedVersions = new Set(appliedRows.map((r) => r.version));

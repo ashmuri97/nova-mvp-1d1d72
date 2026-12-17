@@ -80,32 +80,32 @@ test('local engine stream concatenates to the same text as complete', async () =
   assert.equal(streamed.text, plain.text);
 });
 
-test('artifacts: create from message, version, and read back any version', () => {
+test('artifacts: create from message, version, and read back any version', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'artifact-user@example.com', 'password123', 'Tester');
+  const user = await registerUser(db, 'artifact-user@example.com', 'password123', 'Tester');
   const proj = db.prepare('INSERT INTO projects (user_id, name) VALUES (?, ?)').run(user.id, 'P1');
   const conv = db.prepare('INSERT INTO conversations (project_id, user_id, title) VALUES (?, ?, ?)').run(Number(proj.lastInsertRowid), user.id, 'c');
   const msg = db.prepare("INSERT INTO messages (conversation_id, role, content) VALUES (?, 'assistant', ?)")
     .run(Number(conv.lastInsertRowid), '# مسودة\nنص تجريبي للمادة');
 
-  const artifact = createArtifactFromMessage(db, user.id, Number(msg.lastInsertRowid), 'مسودة الإطلاق', 'markdown');
+  const artifact = await createArtifactFromMessage(db, user.id, Number(msg.lastInsertRowid), 'مسودة الإطلاق', 'markdown');
   assert.equal(artifact.version, 1);
   assert.match(artifact.content, /مسودة/);
 
-  const v2 = addArtifactVersion(db, user.id, artifact.id, 'نسخة معدلة ثانية', 'تحسين الصياغة');
+  const v2 = await addArtifactVersion(db, user.id, artifact.id, 'نسخة معدلة ثانية', 'تحسين الصياغة');
   assert.equal(v2.version, 2);
   assert.match(v2.content, /ثانية/);
 
-  const v1 = getVersionContent(db, user.id, artifact.id, 1);
+  const v1 = await getVersionContent(db, user.id, artifact.id, 1);
   assert.match(v1.content, /نص تجريبي/);
 
-  const head = getArtifact(db, user.id, artifact.id) as unknown as { versions: Array<{ version: number }> };
+  const head = await getArtifact(db, user.id, artifact.id) as unknown as { versions: Array<{ version: number }> };
   assert.deepEqual(head.versions.map((x) => x.version).sort(), [1, 2]);
 });
 
-test('knowledge search finds files and memory via FTS', () => {
+test('knowledge search finds files and memory via FTS', async () => {
   const db = freshDb();
-  const user = registerUser(db, 'search-user@example.com', 'password123', 'Tester');
+  const user = await registerUser(db, 'search-user@example.com', 'password123', 'Tester');
   const proj = db.prepare('INSERT INTO projects (user_id, name) VALUES (?, ?)').run(user.id, 'P2');
   const pid = Number(proj.lastInsertRowid);
   db.prepare('INSERT INTO files (project_id, user_id, name, mime, size, content_text) VALUES (?, ?, ?, ?, ?, ?)')
@@ -113,15 +113,15 @@ test('knowledge search finds files and memory via FTS', () => {
   db.prepare('INSERT INTO project_memory (project_id, kind, key, value) VALUES (?, ?, ?, ?)')
     .run(pid, 'fact', 'الميزانية', 'الميزانية الإجمالية خمسون ألف دولار');
 
-  const result = searchProjectKnowledge(db, pid, 'الجدول الزمني');
+  const result = await searchProjectKnowledge(db, pid, 'الجدول الزمني');
   assert.ok(result.hits.length >= 1);
   assert.equal(result.hits[0].kind, 'file');
   assert.match(result.hits[0].snippet, /ثلاثة أشهر|الجدول/);
 
-  const mem = searchProjectKnowledge(db, pid, 'الميزانية');
+  const mem = await searchProjectKnowledge(db, pid, 'الميزانية');
   assert.ok(mem.hits.some((h) => h.kind === 'memory'));
 
-  const none = searchProjectKnowledge(db, pid, 'كلمة-غير-موجودة-إطلاقاً');
+  const none = await searchProjectKnowledge(db, pid, 'كلمة-غير-موجودة-إطلاقاً');
   assert.equal(none.hits.length, 0);
 });
 
