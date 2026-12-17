@@ -10,6 +10,7 @@ export function openDatabase(dbPath: string = process.env.NOVA_DB_PATH || DEFAUL
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   migrate(db);
+  migratePhase2(db);
   return db;
 }
 
@@ -124,4 +125,94 @@ function migrate(db: DatabaseSync): void {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
   `);
+}
+
+/** Phase-2 migrations: artifact versioning + full-text knowledge search. */
+function migratePhase2(db: DatabaseSync): void {
+  // --- artifact versioning ---
+  const artifactCols = (db.prepare('PRAGMA table_info(artifacts)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!artifactCols.includes('version')) {
+    db.exec('ALTER TABLE artifacts ADD COLUMN version INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!artifactCols.includes('updated_at')) {
+    db.exec("ALTER TABLE artifacts ADD COLUMN updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'));");
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS artifact_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      artifact_id INTEGER NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE(artifact_id, version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_artifact_versions ON artifact_versions(artifact_id);
+  `);
+
+  // --- FTS5 knowledge index over files + project memory ---
+  let fts = false;
+  try {
+    db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
+        kind UNINDEXED,
+        ref_id UNINDEXED,
+        project_id UNINDEXED,
+        title,
+        content
+      );
+    `);
+    fts = true;
+  } catch {
+    fts = false; // FTS5 unavailable: search falls back to LIKE (see search.ts)
+  }
+
+  if (fts) {
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS files_fts_ai AFTER INSERT ON files BEGIN
+        INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+        VALUES ('file', new.id, new.project_id, new.name, new.content_text);
+      END;
+      CREATE TRIGGER IF NOT EXISTS files_fts_ad AFTER DELETE ON files BEGIN
+        DELETE FROM knowledge_fts WHERE kind = 'file' AND ref_id = old.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS files_fts_au AFTER UPDATE ON files BEGIN
+        DELETE FROM knowledge_fts WHERE kind = 'file' AND ref_id = old.id;
+        INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+        VALUES ('file', new.id, new.project_id, new.name, new.content_text);
+      END;
+      CREATE TRIGGER IF NOT EXISTS memory_fts_ai AFTER INSERT ON project_memory BEGIN
+        INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+        VALUES ('memory', new.id, new.project_id, new.kind || ': ' || new.key, new.value);
+      END;
+      CREATE TRIGGER IF NOT EXISTS memory_fts_ad AFTER DELETE ON project_memory BEGIN
+        DELETE FROM knowledge_fts WHERE kind = 'memory' AND ref_id = old.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS memory_fts_au AFTER UPDATE ON project_memory BEGIN
+        DELETE FROM knowledge_fts WHERE kind = 'memory' AND ref_id = old.id;
+        INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+        VALUES ('memory', new.id, new.project_id, new.kind || ': ' || new.key, new.value);
+      END;
+    `);
+    // backfill existing rows (idempotent)
+    db.exec(`
+      INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+      SELECT 'file', f.id, f.project_id, f.name, f.content_text FROM files f
+      WHERE NOT EXISTS (SELECT 1 FROM knowledge_fts k WHERE k.kind = 'file' AND k.ref_id = f.id);
+      INSERT INTO knowledge_fts(kind, ref_id, project_id, title, content)
+      SELECT 'memory', m.id, m.project_id, m.kind || ': ' || m.key, m.value FROM project_memory m
+      WHERE NOT EXISTS (SELECT 1 FROM knowledge_fts k WHERE k.kind = 'memory' AND k.ref_id = m.id);
+    `);
+  }
+}
+
+/** Whether the FTS5 knowledge index is available on this build. */
+export function ftsAvailable(db: DatabaseSync): boolean {
+  try {
+    db.prepare('SELECT 1 FROM knowledge_fts LIMIT 1').get();
+    return true;
+  } catch {
+    return false;
+  }
 }

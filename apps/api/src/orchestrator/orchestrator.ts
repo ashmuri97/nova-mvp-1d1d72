@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ModelGateway } from '../gateway/registry.js';
 import { CompletionResult, TaskKind } from '../gateway/types.js';
+import { StreamCallback } from '../gateway/streaming.js';
 import { detectLanguage, Language } from '../language.js';
 import { HttpError } from '../router.js';
 
@@ -152,7 +153,11 @@ export class Orchestrator {
     return { passed: warnings.filter((w) => w.includes('فارغة')).length === 0, checks, warnings };
   }
 
-  async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
+  private prepareRun(
+    userId: number,
+    input: OrchestratorContextInput,
+    conversationId?: number
+  ): { goal: string; plan: OrchestratorPlan; context: string; convId: number } {
     const goal = input.goal?.trim();
     if (!goal) throw new HttpError(400, 'Message content is required');
 
@@ -184,17 +189,16 @@ export class Orchestrator {
       .prepare('INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)')
       .run(convId, 'user', goal);
 
-    const completion = await this.gateway.complete({
-      messages: [
-        { role: 'system', content: buildSystemPrompt(taskKind, language, context) },
-        { role: 'user', content: goal },
-      ],
-      taskKind,
-      language,
-    });
+    return { goal, plan, context, convId };
+  }
 
-    const validation = this.validate(goal, completion, language);
-
+  private persistResult(
+    userId: number,
+    input: OrchestratorContextInput,
+    convId: number,
+    taskKind: TaskKind,
+    completion: CompletionResult
+  ): number {
     const user = this.db.prepare('SELECT credits FROM users WHERE id = ?').get(userId) as { credits: number } | undefined;
     if (!user) throw new HttpError(401, 'Authentication required');
     if (user.credits < completion.costCredits) {
@@ -224,12 +228,54 @@ export class Orchestrator {
       this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), input.projectId);
     }
 
-    return {
-      plan,
-      completion,
-      validation,
-      messageId: Number(msgRes.lastInsertRowid),
-      conversationId: convId,
-    };
+    return Number(msgRes.lastInsertRowid);
+  }
+
+  async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
+    const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
+
+    const completion = await this.gateway.complete({
+      messages: [
+        { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
+        { role: 'user', content: goal },
+      ],
+      taskKind: plan.taskKind,
+      language: plan.language,
+    });
+
+    const validation = this.validate(goal, completion, plan.language);
+    const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
+
+    return { plan, completion, validation, messageId, conversationId: convId };
+  }
+
+  /**
+   * Streaming variant of run(): identical understanding/planning/persistence,
+   * but the completion is streamed to onDelta as it is produced.
+   */
+  async runStream(
+    userId: number,
+    input: OrchestratorContextInput,
+    conversationId: number | undefined,
+    onDelta: StreamCallback
+  ): Promise<OrchestratorResult> {
+    const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
+
+    const completion = await this.gateway.completeStream(
+      {
+        messages: [
+          { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
+          { role: 'user', content: goal },
+        ],
+        taskKind: plan.taskKind,
+        language: plan.language,
+      },
+      onDelta
+    );
+
+    const validation = this.validate(goal, completion, plan.language);
+    const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
+
+    return { plan, completion, validation, messageId, conversationId: convId };
   }
 }

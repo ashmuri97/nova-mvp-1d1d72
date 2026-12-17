@@ -3,14 +3,28 @@ import { Router, HttpError, RequestContext } from '../router.js';
 import { registerUser, loginUser, logout, authenticate, requireAuth, getUserById } from '../auth.js';
 import { ModelGateway } from '../gateway/registry.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
+import {
+  createArtifactFromMessage, listArtifacts, getArtifact, addArtifactVersion,
+  getVersionContent, deleteArtifact,
+} from '../artifacts/artifacts.js';
+import { searchProjectKnowledge } from '../search/search.js';
+import { exportDocx } from '../exports/docx.js';
+import { exportXlsx } from '../exports/xlsx.js';
+import { exportPdf } from '../exports/pdf.js';
 
 export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
   const router = new Router();
   const orchestrator = new Orchestrator(db, gateway);
 
   const withAuth = (ctx: RequestContext) => {
+    // Download/export links are plain navigations and cannot set headers, so a
+    // session token may also be supplied via ?token= (GET only).
     const header = ctx.req.headers['authorization'];
-    const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined;
+    let token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined;
+    if (!token && ctx.method === 'GET') {
+      const q = ctx.query.get('token');
+      if (q) token = q;
+    }
     const user = authenticate(db, token);
     if (!user) throw new HttpError(401, 'Authentication required');
     ctx.userId = user.id;
@@ -251,6 +265,136 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
       .prepare('SELECT id, role, content, model, provider, task_kind, tokens_in, tokens_out, cost_credits, latency_ms, created_at FROM messages WHERE conversation_id = ? ORDER BY id ASC')
       .all(conv.id);
     return { conversation: conv, messages };
+  });
+
+  // ---------- streaming chat (SSE) ----------
+  const streamChat = async (ctx: RequestContext, projectId: number | null) => {
+    const user = withAuth(ctx);
+    let project: { id: number } | null = null;
+    let fileTexts: string[] = [];
+    if (projectId !== null) {
+      project = getProject(ctx, user.id);
+      const projectFiles = db
+        .prepare('SELECT content_text FROM files WHERE project_id = ? AND length(content_text) > 0 ORDER BY created_at DESC LIMIT 5')
+        .all(project.id) as Array<{ content_text: string }>;
+      fileTexts = projectFiles.map((f) => f.content_text);
+    }
+    const b = ctx.body as { message?: string; conversationId?: number };
+    const goal = (b.message ?? '').trim();
+    if (!goal) throw new HttpError(400, 'Message content is required');
+
+    ctx.res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const send = (event: string, data: unknown) => {
+      ctx.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    try {
+      const result = await orchestrator.runStream(
+        user.id,
+        { goal, projectId: project?.id ?? undefined, fileTexts },
+        b.conversationId,
+        (delta) => send('delta', { text: delta })
+      );
+      send('done', {
+        conversationId: result.conversationId,
+        messageId: result.messageId,
+        plan: result.plan,
+        completion: {
+          model: result.completion.model,
+          provider: result.completion.provider,
+          costCredits: result.completion.costCredits,
+          latencyMs: result.completion.latencyMs,
+        },
+        validation: result.validation,
+      });
+    } catch (err) {
+      send('error', { error: err instanceof HttpError ? err.message : 'Streaming failed' });
+    }
+    ctx.res.end();
+  };
+
+  router.post('/api/projects/:id/chat/stream', (ctx) => streamChat(ctx, Number(ctx.params.id)));
+  router.post('/api/chat/stream', (ctx) => streamChat(ctx, null));
+
+  // ---------- knowledge search (FTS5) ----------
+  router.get('/api/projects/:id/search', (ctx) => {
+    const user = withAuth(ctx);
+    const project = getProject(ctx, user.id);
+    const q = ctx.query.get('q') ?? '';
+    const { engine, hits } = searchProjectKnowledge(db, project.id, q);
+    return { engine, query: q, hits };
+  });
+
+  // ---------- artifacts ----------
+  router.post('/api/messages/:id/artifact', (ctx) => {
+    const user = withAuth(ctx);
+    const b = ctx.body as { name?: string; kind?: string };
+    return createArtifactFromMessage(db, user.id, Number(ctx.params.id), b.name ?? '', b.kind ?? 'document');
+  });
+
+  router.get('/api/projects/:id/artifacts', (ctx) => {
+    const user = withAuth(ctx);
+    const project = getProject(ctx, user.id);
+    return { artifacts: listArtifacts(db, project.id) };
+  });
+
+  router.get('/api/artifacts/:id', (ctx) => {
+    const user = withAuth(ctx);
+    return getArtifact(db, user.id, Number(ctx.params.id));
+  });
+
+  router.post('/api/artifacts/:id/versions', (ctx) => {
+    const user = withAuth(ctx);
+    const b = ctx.body as { content?: string; note?: string };
+    return addArtifactVersion(db, user.id, Number(ctx.params.id), b.content ?? '', b.note ?? '');
+  });
+
+  router.delete('/api/artifacts/:id', (ctx) => {
+    const user = withAuth(ctx);
+    deleteArtifact(db, user.id, Number(ctx.params.id));
+    return { ok: true };
+  });
+
+  // ---------- artifact downloads & exports ----------
+  const sendDownload = (ctx: RequestContext, body: Buffer, contentType: string, filename: string) => {
+    ctx.res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${filename.replace(/[^\w.\-]/g, '_')}"`,
+      'Content-Length': String(body.length),
+      'Cache-Control': 'no-store',
+    });
+    ctx.res.end(body);
+  };
+
+  const sanitizeName = (name: string) => name.trim().replace(/\s+/g, '-').slice(0, 60) || 'nova-artifact';
+
+  router.get('/api/artifacts/:id/download', (ctx) => {
+    const user = withAuth(ctx);
+    const version = ctx.query.get('version') !== null ? Number(ctx.query.get('version')) : undefined;
+    const { artifact, content } = getVersionContent(db, user.id, Number(ctx.params.id), version);
+    sendDownload(ctx, Buffer.from(content, 'utf8'), 'text/markdown; charset=utf-8', `${sanitizeName(artifact.name)}.md`);
+  });
+
+  router.get('/api/artifacts/:id/export/:format', (ctx) => {
+    const user = withAuth(ctx);
+    const format = (ctx.params.format ?? '').toLowerCase();
+    if (!['md', 'docx', 'pdf', 'xlsx'].includes(format)) throw new HttpError(400, 'Unsupported export format');
+    const version = ctx.query.get('version') !== null ? Number(ctx.query.get('version')) : undefined;
+    const { artifact, content } = getVersionContent(db, user.id, Number(ctx.params.id), version);
+    const base = sanitizeName(artifact.name);
+    if (format === 'md') {
+      sendDownload(ctx, Buffer.from(content, 'utf8'), 'text/markdown; charset=utf-8', `${base}.md`);
+    } else if (format === 'docx') {
+      sendDownload(ctx, exportDocx(artifact.name, content), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', `${base}.docx`);
+    } else if (format === 'xlsx') {
+      sendDownload(ctx, exportXlsx(content), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `${base}.xlsx`);
+    } else {
+      sendDownload(ctx, exportPdf(artifact.name, content), 'application/pdf', `${base}.pdf`);
+    }
   });
 
   // ---------- usage ----------

@@ -15,6 +15,8 @@ const API = {
   post(path, body) { return this.request(path, { method: 'POST', body: JSON.stringify(body || {}) }); },
   patch(path, body) { return this.request(path, { method: 'PATCH', body: JSON.stringify(body || {}) }); },
   del(path) { return this.request(path, { method: 'DELETE' }); },
+  /** URL with the session token in the query (for download/export links). */
+  fileUrl(path) { return `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(this.token || '')}`; },
 };
 
 const I18N = {
@@ -47,6 +49,10 @@ const I18N = {
     textExtracted: 'تم استخراج النص', noTextExtracted: 'لم يُستخرج نص (ملف ثنائي)',
     convTitle: 'عنوان', open: 'فتح', back: 'رجوع',
     rename: 'تعديل', archive: 'أرشفة', deleteProject: 'حذف المشروع', confirmDelete: 'هل تريد الحذف نهائياً؟',
+    artifacts: 'المخرجات', search: 'بحث المعرفة', searchPlaceholder: 'ابحث في ملفات المشروع وذاكرته…', doSearch: 'بحث',
+    saveArtifact: 'حفظ كمخرج', newVersion: 'نسخة جديدة', download: 'تنزيل', version: 'نسخة',
+    artifactName: 'اسم المخرج', versionNote: 'وصف التعديل', noArtifacts: 'لا توجد مخرجات بعد. احفظ رداً من المحادثة كمخرج.',
+    noSearchResults: 'لا نتائج.', searchInFiles: 'ملف', searchInMemory: 'ذاكرة',
   },
   en: {
     tagline: 'An intelligent completion platform — from idea to finished work',
@@ -77,6 +83,10 @@ const I18N = {
     textExtracted: 'Text extracted', noTextExtracted: 'No text extracted (binary file)',
     convTitle: 'Title', open: 'Open', back: 'Back',
     rename: 'Edit', archive: 'Archive', deleteProject: 'Delete project', confirmDelete: 'Delete permanently?',
+    artifacts: 'Artifacts', search: 'Knowledge search', searchPlaceholder: 'Search project files and memory…', doSearch: 'Search',
+    saveArtifact: 'Save as artifact', newVersion: 'New version', download: 'Download', version: 'v',
+    artifactName: 'Artifact name', versionNote: 'Change note', noArtifacts: 'No artifacts yet. Save a chat reply as an artifact.',
+    noSearchResults: 'No results.', searchInFiles: 'file', searchInMemory: 'memory',
   },
 };
 
@@ -93,6 +103,8 @@ const state = {
   memory: [],
   files: [],
   models: [],
+  artifacts: [],
+  searchResults: null,
 };
 
 const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || I18N.ar[key] || key;
@@ -172,7 +184,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'files', 'memory', 'history', 'usage'];
+  const tabs = ['chat', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -297,6 +309,49 @@ async function tabContentHtml() {
         </div>
       </div>`;
     }
+    case 'artifacts': {
+      await loadArtifacts();
+      return `
+      <div class="card">
+        <h3>${t('search')}</h3>
+        <div class="chat-input-row" style="margin:var(--space-4) 0">
+          <input class="input" id="search-input" placeholder="${t('searchPlaceholder')}" />
+          <button class="btn btn-primary" id="search-btn">${t('doSearch')}</button>
+        </div>
+        <div id="search-results">
+          ${state.searchResults === null ? '' : (state.searchResults.length === 0
+            ? `<div class="empty-state">${t('noSearchResults')}</div>`
+            : state.searchResults.map((h) => `
+              <div class="file-row">
+                <div>
+                  <span class="badge">${h.kind === 'file' ? t('searchInFiles') : t('searchInMemory')}</span>
+                  <strong>${esc(h.title)}</strong>
+                  <div class="meta" style="color:var(--text-muted);font-size:.78rem;white-space:pre-wrap">${esc(h.snippet)}</div>
+                </div>
+              </div>`).join(''))}
+        </div>
+        <h3 style="margin-top:var(--space-4)">${t('artifacts')}</h3>
+        <div id="artifacts-list">
+          ${state.artifacts.length === 0 ? `<div class="empty-state">${t('noArtifacts')}</div>` : state.artifacts.map((a) => `
+            <div class="file-row">
+              <div>
+                <strong>${esc(a.name)}</strong>
+                <span class="badge">${t('version')} ${a.version}</span>
+                <span class="badge">${esc(a.kind)}</span>
+                <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(a.updated_at.slice(0, 16).replace('T', ' '))}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+                <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${a.id}/download`)}">${t('download')}</a>
+                <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${a.id}/export/docx`)}">DOCX</a>
+                <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${a.id}/export/pdf`)}">PDF</a>
+                <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${a.id}/export/xlsx`)}">XLSX</a>
+                <button class="btn btn-sm" data-new-version="${a.id}">${t('newVersion')}</button>
+                <button class="btn btn-sm btn-danger" data-del-artifact="${a.id}">${t('deleteFile')}</button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>`;
+    }
     case 'history': {
       const convs = state.conversations;
       return `
@@ -321,7 +376,10 @@ function renderMsg(m) {
   const meta = m.role === 'assistant' && m.model
     ? `<div class="msg-meta">${esc(m.model)} • ${t('costLabel')}: ${Number(m.cost_credits || 0).toFixed(3)} • ${Number(m.latency_ms || 0)}ms${m.task_kind ? ' • ' + esc(m.task_kind) : ''}</div>`
     : '';
-  return `<div class="msg ${m.role}">${esc(m.content)}${meta}</div>`;
+  const saveBtn = m.role === 'assistant' && m.id
+    ? `<button class="btn btn-sm" data-save-artifact="${m.id}" style="margin-top:6px">${t('saveArtifact')}</button>`
+    : '';
+  return `<div class="msg ${m.role}">${esc(m.content)}${meta}${saveBtn}</div>`;
 }
 
 /* ---------- data loading ---------- */
@@ -349,6 +407,12 @@ async function loadFiles() {
   state.files = data.files || [];
 }
 
+async function loadArtifacts() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/artifacts`);
+  state.artifacts = data.artifacts || [];
+}
+
 async function loadModels() {
   if (state.models.length) return;
   const data = await API.get('/api/models');
@@ -360,6 +424,7 @@ async function openProject(id) {
   state.tab = 'chat';
   state.messages = [];
   state.conversationId = null;
+  state.searchResults = null;
   await loadConversations();
   render();
 }
@@ -415,6 +480,7 @@ async function sendMessage() {
           ${result.plan.contextSources.length ? `<div>${t('validationLabel')}: ${result.plan.contextSources.map(esc).join(' • ')}</div>` : ''}
           ${result.validation.warnings.length ? `<div style="color:var(--warning)">⚠ ${result.validation.warnings.map(esc).join(' | ')}</div>` : ''}
         </div>
+        <button class="btn btn-sm" data-save-artifact="${result.messageId}" style="margin-top:6px">${t('saveArtifact')}</button>
       </div>`);
     box.scrollTop = box.scrollHeight;
     if (state.user) {
@@ -426,6 +492,45 @@ async function sendMessage() {
   } catch (err) {
     pending.remove();
     box.insertAdjacentHTML('beforeend', `<div class="error-text">${esc(err.message)}</div>`);
+  }
+}
+
+async function saveArtifact(messageId) {
+  const name = prompt(t('artifactName'));
+  if (!name) return;
+  try {
+    await API.post(`/api/messages/${messageId}/artifact`, { name, kind: 'document' });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+async function newArtifactVersion(artifactId) {
+  const content = prompt(t('newVersion'));
+  if (content === null) return;
+  const note = prompt(t('versionNote')) || '';
+  try {
+    await API.post(`/api/artifacts/${artifactId}/versions`, { content, note });
+    toast(t('toastSaved'));
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+async function runSearch() {
+  const input = document.getElementById('search-input');
+  const q = (input?.value || '').trim();
+  if (!q || !state.project) return;
+  try {
+    const data = await API.get(`/api/projects/${state.project.id}/search?q=${encodeURIComponent(q)}`);
+    state.searchResults = data.hits || [];
+    render();
+    const again = document.getElementById('search-input');
+    if (again) again.value = q;
+  } catch (err) {
+    toast(err.message || t('toastError'));
   }
 }
 
@@ -572,7 +677,7 @@ function wireApp() {
     b.onclick = () => openProject(b.dataset.project);
   });
   document.querySelectorAll('[data-tab]').forEach((b) => {
-    b.onclick = () => { state.tab = b.dataset.tab; render(); };
+    b.onclick = () => { state.tab = b.dataset.tab; if (b.dataset.tab !== 'artifacts') state.searchResults = null; render(); };
   });
   document.querySelectorAll('[data-conv]').forEach((b) => {
     b.onclick = () => openConversation(b.dataset.conv);
@@ -601,6 +706,18 @@ function wireApp() {
   if (uploadBtn) uploadBtn.onclick = uploadFile;
   const addMemoryBtn = document.getElementById('add-memory-btn');
   if (addMemoryBtn) addMemoryBtn.onclick = addMemory;
+  const searchBtn = document.getElementById('search-btn');
+  if (searchBtn) {
+    searchBtn.onclick = runSearch;
+    const sInput = document.getElementById('search-input');
+    sInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
+  }
+  document.querySelectorAll('[data-save-artifact]').forEach((b) => {
+    b.onclick = () => saveArtifact(b.dataset.saveArtifact);
+  });
+  document.querySelectorAll('[data-new-version]').forEach((b) => {
+    b.onclick = () => newArtifactVersion(b.dataset.newVersion);
+  });
   document.querySelectorAll('[data-del-file]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm(t('confirmDelete'))) return;
@@ -612,6 +729,13 @@ function wireApp() {
     b.onclick = async () => {
       if (!confirm(t('confirmDelete'))) return;
       await API.del(`/api/projects/${state.project.id}/memory/${b.dataset.delMemory}`);
+      render();
+    };
+  });
+  document.querySelectorAll('[data-del-artifact]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('confirmDelete'))) return;
+      await API.del(`/api/artifacts/${b.dataset.delArtifact}`);
       render();
     };
   });

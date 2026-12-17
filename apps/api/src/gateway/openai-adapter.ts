@@ -1,11 +1,14 @@
 import { CompletionRequest, CompletionResult, ModelInfo } from './types.js';
 import { estimateTokens } from './util.js';
+import { StreamCallback } from './streaming.js';
 
 /**
  * OpenAI-compatible chat-completions adapter. Enabled only when
  * NOVA_OPENAI_API_KEY (or OPENAI_API_KEY) is configured. The base URL and
  * model id are configurable so any compatible gateway can be registered
  * (self-hosted vLLM, Ollama OpenAI endpoint, commercial providers, ...).
+ *
+ * Implements both complete() and streaming stream() (SSE).
  */
 export function createOpenAiCompatibleModel(config: {
   providerId: string;
@@ -26,7 +29,11 @@ export function createOpenAiCompatibleModel(config: {
     'file_analysis', 'translation', 'education',
   ];
 
-  return {
+  function costOf(tokensIn: number, tokensOut: number): number {
+    return (tokensIn / 1000) * config.costPer1kIn + (tokensOut / 1000) * config.costPer1kOut;
+  }
+
+  const model: ModelInfo = {
     id: config.modelId,
     displayName: config.displayName,
     capabilities,
@@ -72,8 +79,78 @@ export function createOpenAiCompatibleModel(config: {
           model: config.modelId,
           tokensIn: realIn,
           tokensOut: realOut,
-          costCredits:
-            (realIn / 1000) * config.costPer1kIn + (realOut / 1000) * config.costPer1kOut,
+          costCredits: costOf(realIn, realOut),
+          latencyMs: Date.now() - started,
+        };
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
+    async stream(req: CompletionRequest, onDelta: StreamCallback): Promise<CompletionResult> {
+      const started = Date.now();
+      const tokensIn = req.messages.reduce((acc, m) => acc + estimateTokens(m.content), 0);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 120_000);
+      try {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: config.modelId,
+            messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+            max_tokens: req.maxTokens ?? 2048,
+            stream: true,
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`Provider HTTP ${res.status}`);
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let text = '';
+        let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n');
+          buffer = parts.pop() ?? '';
+          for (const line of parts) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const payload = trimmed.slice(5).trim();
+            if (payload === '[DONE]') continue;
+            try {
+              const evt = JSON.parse(payload) as {
+                choices?: Array<{ delta?: { content?: string } }>;
+                usage?: { prompt_tokens?: number; completion_tokens?: number };
+              };
+              const delta = evt.choices?.[0]?.delta?.content;
+              if (delta) {
+                text += delta;
+                onDelta(delta);
+              }
+              if (evt.usage) usage = evt.usage;
+            } catch {
+              // ignore malformed keep-alive lines
+            }
+          }
+        }
+        if (!text) throw new Error('Provider returned an empty stream');
+        const realIn = usage?.prompt_tokens ?? tokensIn;
+        const realOut = usage?.completion_tokens ?? estimateTokens(text);
+        return {
+          text,
+          provider: config.providerId,
+          model: config.modelId,
+          tokensIn: realIn,
+          tokensOut: realOut,
+          costCredits: costOf(realIn, realOut),
           latencyMs: Date.now() - started,
         };
       } finally {
@@ -81,4 +158,5 @@ export function createOpenAiCompatibleModel(config: {
       }
     },
   };
+  return model;
 }
