@@ -29,7 +29,8 @@ function fakeStreamingModel(id: string, fail = false): ModelInfo {
     stream: async (req, onDelta) => {
       if (fail) throw new Error('stream down');
       const reply = 'streamed answer for: ' + req.messages[req.messages.length - 1].content;
-      for (const word of reply.split(' ')) onDelta(word + ' ');
+      const words = reply.split(' ');
+      words.forEach((word, i) => onDelta(word + (i < words.length - 1 ? ' ' : '')));
       return {
         text: reply, provider: 'fake', model: id,
         tokensIn: 10, tokensOut: 8, costCredits: 0.01, latencyMs: 2,
