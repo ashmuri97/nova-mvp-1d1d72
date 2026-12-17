@@ -22,6 +22,10 @@ import {
   createAgent, listProjectAgents, getProjectAgent, startAgentRun,
   approveAgentRun, rejectAgentRun, getAgentRun, listAgentRuns,
 } from '../agents/runtime.js';
+import {
+  createWorkflow, listProjectWorkflows, getProjectWorkflow, startWorkflowRun,
+  approveWorkflowRun, rejectWorkflowRun, getWorkflowRun, listWorkflowRuns,
+} from '../workflows/runtime.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -713,6 +717,70 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   router.post('/api/agent-runs/:id/reject', async (ctx) => {
     const user = await withAuth(ctx);
     return { run: await rejectAgentRun(db, user.id, Number(ctx.params.id)) };
+  });
+
+  // ---------- Agents & Automation: the workflow builder (Phase 6, tranche 2) ----------
+  // A workflow is a stored, user-authored SEQUENCE of tool steps — the model
+  // decides nothing here: every step, its tool and its input are fixed at
+  // definition time, and a run executes the sequence deterministically
+  // against the project's real capped services (no planning calls, zero
+  // orchestration tokens). The first failed step stops the pipeline, the
+  // credit budget is enforced (a stopped run is never "completed"), and the
+  // approval gate executes nothing before an explicit approve. Honest
+  // scope: synchronous execution only — no triggers or scheduling yet.
+  router.get('/api/projects/:id/workflows', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { workflows: await listProjectWorkflows(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/workflows', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { name?: unknown; description?: unknown; steps?: unknown; maxCredits?: unknown; requireApproval?: unknown };
+    return { workflow: await createWorkflow(db, user.id, project.id, b) };
+  });
+
+  router.get('/api/projects/:id/workflows/:workflowId', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const workflowId = Number(ctx.params.workflowId);
+    const found = await getProjectWorkflow(db, user.id, workflowId);
+    if (found.workflow.project_id !== project.id) throw new HttpError(404, 'Workflow not found');
+    return found;
+  });
+
+  router.post('/api/projects/:id/workflows/:workflowId/runs', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const workflowId = Number(ctx.params.workflowId);
+    const found = await getProjectWorkflow(db, user.id, workflowId);
+    if (found.workflow.project_id !== project.id) throw new HttpError(404, 'Workflow not found');
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return { run: await startWorkflowRun(db, gateway, user.id, workflowId, language) };
+  });
+
+  router.get('/api/workflows/:workflowId/runs', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { runs: await listWorkflowRuns(db, user.id, Number(ctx.params.workflowId)) };
+  });
+
+  router.get('/api/workflow-runs/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    return getWorkflowRun(db, user.id, Number(ctx.params.id));
+  });
+
+  router.post('/api/workflow-runs/:id/approve', async (ctx) => {
+    const user = await withAuth(ctx);
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return { run: await approveWorkflowRun(db, gateway, user.id, Number(ctx.params.id), language) };
+  });
+
+  router.post('/api/workflow-runs/:id/reject', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { run: await rejectWorkflowRun(db, user.id, Number(ctx.params.id)) };
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------

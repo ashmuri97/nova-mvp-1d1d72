@@ -604,3 +604,35 @@ Approve executes a `pending_approval` run synchronously (audit `agent.approve`);
 Errors: `400` (invalid definition or run body, double-approve), `401` (no session), `404` (project, agent or run not found or not owned — agents and runs are user-scoped).
 
 Honest limitations: execution is synchronous inside the HTTP request — no background queue, no mid-run cancel, and a long run holds the request open; step decisions are shape-validated only (a syntactically valid plan can still be a bad plan); tools are the project's own capped services — the agent cannot touch anything outside its project; the transcript covers the completed run's inputs and summaries, not tool-internal detail; and this tranche is the runtime only — no workflow builder, triggers, scheduled tasks or integrations yet.
+
+## Agents & Automation: workflow builder — Phase 6 (tranche 2)
+
+A stored, user-authored SEQUENCE of tool steps — the counterpart of the agent runtime (tranche 1). The model decides nothing here: every step, its tool and its input are fixed at definition time, and a run executes the sequence deterministically against the project's real capped services. No planning calls are made, so a workflow spends zero orchestration tokens.
+
+### POST /api/projects/:id/workflows
+
+Creates a workflow definition (session required). Request: `{ "name", "description?", "steps", "maxCredits?", "requireApproval?" }`. Validation: name 1…60, description ≤ 300, `steps` an array of 1…8 step objects `{ tool, input }` with `tool` from `analysis | tests | review | code | chat`; step inputs are validated at DEFINITION time — `analysis`/`tests` accept an optional focus (and target for tests), `review` accepts target/perspective (`general | security | performance | maintainability`) /focus, `code` REQUIRES `code` (≤ 10000 chars, optional `timeoutMs`), `chat` REQUIRES `message` (≤ 1000 chars). Unknown input fields are dropped. A sequence may repeat a tool. `maxCredits` 0…5, `requireApproval` boolean. Stores the definition and audits `workflow.create`.
+
+### GET /api/projects/:id/workflows
+
+Lists the project's workflows with their step definitions.
+
+### GET /api/projects/:id/workflows/:workflowId
+
+One workflow with its runs.
+
+### POST /api/projects/:id/workflows/:workflowId/runs
+
+Starts a run. If the workflow requires approval, the run is created `pending_approval` and **nothing is executed** until approved. Otherwise it executes synchronously and returns the terminal run. Each step runs the project's real capped services (the same ones the agent runtime and the Development Studio expose; chat is accounted as `workflow_chat`) with the service's own validation and accounting — the workflow cannot touch anything outside its project. **The first failed step stops the pipeline**: the step is recorded `failed`, the run ends `failed` with "step N (tool) failed: …", and later steps are NOT executed. The credit budget is enforced: exceeding `maxCredits` ends the run `stopped` with the overshoot reported (a stopped run is never completed). Completed runs store a transcript artifact (kind `workflow_run`) with a version row; every terminal state audits `workflow.run`.
+
+### GET /api/workflows/:workflowId/runs · GET /api/workflow-runs/:id
+
+The workflow's runs, or one run with its steps (`idx`, `tool`, `status`, `request`, `summary`, `costCredits`, `createdAt`).
+
+### POST /api/workflow-runs/:id/approve · POST /api/workflow-runs/:id/reject
+
+Approve executes a `pending_approval` run synchronously (audit `workflow.approve`); reject marks it `rejected` with nothing executed (audit `workflow.reject`). Approving a non-pending run is a 400.
+
+Errors: `400` (invalid definition or step inputs, double-approve), `401` (no session), `404` (project, workflow or run not found or not owned — workflows and runs are user-scoped).
+
+Honest limitations: execution is synchronous inside the HTTP request — no background queue, no mid-run cancel, and a long run holds the request open; a workflow only runs when a user starts it — **no triggers, scheduled runs or event-based starts yet**; the steps' inputs are the definition's stored ones — a step does NOT react to the output of a previous step (no data piping between steps yet); the transcript covers the recorded summaries, not tool-internal detail; and the model decides nothing — a workflow is only as good as the sequence its author defined.
