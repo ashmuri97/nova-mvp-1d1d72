@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DataStore } from '../store/types.js';
 import { ModelGateway } from '../gateway/registry.js';
 import { ChatMessage, CompletionResult, MmeEvaluation, ResponseFormat, RoutingProfile, TaskKind } from '../gateway/types.js';
 import { extractJson } from '../gateway/util.js';
@@ -140,15 +140,16 @@ function profileFor(complexity: OrchestratorPlan['complexity']): RoutingProfile 
 }
 
 export class Orchestrator {
-  constructor(private db: DatabaseSync, private gateway: ModelGateway) {}
+  constructor(private db: DataStore, private gateway: ModelGateway) {}
 
   private loadProjectContext(projectId: number | undefined, fileTexts: string[], language: Language): { context: string; sources: string[] } {
     const sources: string[] = [];
     const parts: string[] = [];
     if (projectId) {
-      const memory = this.db
-        .prepare('SELECT kind, key, value FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC LIMIT 20')
-        .all(projectId) as Array<{ kind: string; key: string; value: string }>;
+      const memory = this.db.all<{ kind: string; key: string; value: string }>(
+        'SELECT kind, key, value FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC LIMIT 20',
+        [projectId]
+      );
       for (const m of memory) {
         parts.push(`[${m.kind}] ${m.key}: ${m.value}`);
       }
@@ -221,19 +222,21 @@ export class Orchestrator {
 
     let convId = conversationId;
     if (convId) {
-      const conv = this.db.prepare('SELECT id, user_id, project_id FROM conversations WHERE id = ?').get(convId) as { id: number; user_id: number; project_id: number | null } | undefined;
+      const conv = this.db.get<{ id: number; user_id: number; project_id: number | null }>(
+        'SELECT id, user_id, project_id FROM conversations WHERE id = ?',
+        [convId]
+      );
       if (!conv || conv.user_id !== userId) throw new HttpError(404, 'Conversation not found');
     } else {
       const title = goal.slice(0, 60);
-      const res = this.db
-        .prepare('INSERT INTO conversations (project_id, user_id, title) VALUES (?, ?, ?)')
-        .run(input.projectId ?? null, userId, title);
-      convId = Number(res.lastInsertRowid);
+      const res = this.db.insert(
+        'INSERT INTO conversations (project_id, user_id, title) VALUES (?, ?, ?)',
+        [input.projectId ?? null, userId, title]
+      );
+      convId = res.id;
     }
 
-    this.db
-      .prepare('INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)')
-      .run(convId, 'user', goal);
+    this.db.run('INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)', [convId, 'user', goal]);
 
     return { goal, plan, context, convId };
   }
@@ -245,36 +248,34 @@ export class Orchestrator {
     taskKind: TaskKind,
     completion: CompletionResult
   ): number {
-    const user = this.db.prepare('SELECT credits FROM users WHERE id = ?').get(userId) as { credits: number } | undefined;
+    const user = this.db.get<{ credits: number }>('SELECT credits FROM users WHERE id = ?', [userId]);
     if (!user) throw new HttpError(401, 'Authentication required');
     if (user.credits < completion.costCredits) {
       throw new HttpError(402, 'Insufficient credits for this operation');
     }
 
-    const msgRes = this.db
-      .prepare(
-        `INSERT INTO messages (conversation_id, role, content, model, provider, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+    const msgRes = this.db.insert(
+      `INSERT INTO messages (conversation_id, role, content, model, provider, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         convId, 'assistant', completion.text, completion.model, completion.provider, taskKind,
-        completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs
-      );
+        completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs,
+      ]
+    );
 
-    this.db
-      .prepare(
-        `INSERT INTO usage_events (user_id, provider, model, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(userId, completion.provider, completion.model, taskKind, completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs);
+    this.db.run(
+      `INSERT INTO usage_events (user_id, provider, model, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, completion.provider, completion.model, taskKind, completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs]
+    );
 
-    this.db.prepare('UPDATE users SET credits = credits - ? WHERE id = ?').run(completion.costCredits, userId);
+    this.db.run('UPDATE users SET credits = credits - ? WHERE id = ?', [completion.costCredits, userId]);
 
     if (input.projectId) {
-      this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), input.projectId);
+      this.db.run('UPDATE projects SET updated_at = ? WHERE id = ?', [new Date().toISOString(), input.projectId]);
     }
 
-    return Number(msgRes.lastInsertRowid);
+    return msgRes.id;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DataStore } from './store/types.js';
 import { ModelInfo } from './gateway/types.js';
 import { estimateTokens } from './gateway/util.js';
 import { HttpError } from './router.js';
@@ -38,58 +38,55 @@ function assertBudgetValue(budget: number | null): void {
   }
 }
 
-export function getUserBudget(db: DatabaseSync, userId: number): number | null {
+export function getUserBudget(db: DataStore, userId: number): number | null {
   const row = db
-    .prepare('SELECT budget_credits FROM users WHERE id = ?')
-    .get(userId) as { budget_credits: number | null } | undefined;
+    .get<{ budget_credits: number | null }>('SELECT budget_credits FROM users WHERE id = ?', [userId]);
   if (!row) throw new HttpError(404, 'User not found');
   return row.budget_credits ?? null;
 }
 
-export function setUserBudget(db: DatabaseSync, userId: number, budget: number | null): void {
+export function setUserBudget(db: DataStore, userId: number, budget: number | null): void {
   assertBudgetValue(budget);
-  const row = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
+  const row = db.get('SELECT id FROM users WHERE id = ?', [userId]);
   if (!row) throw new HttpError(404, 'User not found');
-  db.prepare('UPDATE users SET budget_credits = ? WHERE id = ?').run(budget, userId);
+  db.run('UPDATE users SET budget_credits = ? WHERE id = ?', [budget, userId]);
 }
 
-export function getProjectBudget(db: DatabaseSync, projectId: number): number | null {
+export function getProjectBudget(db: DataStore, projectId: number): number | null {
   const row = db
-    .prepare('SELECT budget_credits FROM projects WHERE id = ?')
-    .get(projectId) as { budget_credits: number | null } | undefined;
+    .get<{ budget_credits: number | null }>('SELECT budget_credits FROM projects WHERE id = ?', [projectId]);
   if (!row) throw new HttpError(404, 'Project not found');
   return row.budget_credits ?? null;
 }
 
-export function setProjectBudget(db: DatabaseSync, projectId: number, budget: number | null): void {
+export function setProjectBudget(db: DataStore, projectId: number, budget: number | null): void {
   assertBudgetValue(budget);
-  const row = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+  const row = db.get('SELECT id FROM projects WHERE id = ?', [projectId]);
   if (!row) throw new HttpError(404, 'Project not found');
-  db.prepare('UPDATE projects SET budget_credits = ? WHERE id = ?').run(budget, projectId);
+  db.run('UPDATE projects SET budget_credits = ? WHERE id = ?', [budget, projectId]);
 }
 
 /** Total credits spent by a user across all usage events. */
-export function userSpend(db: DatabaseSync, userId: number): number {
+export function userSpend(db: DataStore, userId: number): number {
   const row = db
-    .prepare('SELECT COALESCE(SUM(cost_credits), 0) AS spent FROM usage_events WHERE user_id = ?')
-    .get(userId) as { spent: number };
-  return row.spent;
+    .get<{ spent: number }>('SELECT COALESCE(SUM(cost_credits), 0) AS spent FROM usage_events WHERE user_id = ?', [userId]);
+  return row ? row.spent : 0;
 }
 
 /** Total credits spent inside one project (assistant messages of its conversations). */
-export function projectSpend(db: DatabaseSync, projectId: number): number {
+export function projectSpend(db: DataStore, projectId: number): number {
   const row = db
-    .prepare(
+    .get<{ spent: number }>(
       `SELECT COALESCE(SUM(m.cost_credits), 0) AS spent
        FROM messages m JOIN conversations c ON c.id = m.conversation_id
-       WHERE c.project_id = ?`
-    )
-    .get(projectId) as { spent: number };
-  return row.spent;
+       WHERE c.project_id = ?`,
+      [projectId]
+    );
+  return row ? row.spent : 0;
 }
 
 /** Current per-scope budget status: the user always, the project when given. */
-export function budgetStatus(db: DatabaseSync, userId: number, projectId?: number): BudgetScopeStatus[] {
+export function budgetStatus(db: DataStore, userId: number, projectId?: number): BudgetScopeStatus[] {
   const userLimit = getUserBudget(db, userId);
   const userSpent = userSpend(db, userId);
   const scopes: BudgetScopeStatus[] = [

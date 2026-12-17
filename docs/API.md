@@ -72,7 +72,7 @@ Chat response shape:
 | --- | --- | --- |
 | GET | `/api/usage/summary` | credits balance + per-provider/model/task aggregates + budget status (user and per project) |
 | GET | `/api/models` | gateway registry: capabilities, quality, speed, costs, enabled |
-| GET | `/api/health` | liveness |
+| GET | `/api/health` | liveness + schema state: `db.driver`, `db.capabilities`, `db.migrations` (applied/pending/latest/upToDate) |
 
 ## Errors
 
