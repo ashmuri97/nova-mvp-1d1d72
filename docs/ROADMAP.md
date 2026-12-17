@@ -29,17 +29,11 @@ Known Phase-2 limitations (honest):
 
 ## Next — Phase 3 (Model Gateway expansion)
 
-1. Streaming responses (SSE) through the gateway
-2. PostgreSQL option behind the data layer + real migrations
-3. Artifact system: save chat outputs as named, versioned artifacts (documents/MD/data) with download
-4. Documents studio: DOCX/PDF/XLSX export pipelines
-5. Knowledge search across files + memory (FTS5 now, vector later)
-
-## Phase 3 — Model Gateway expansion
-
 - Provider health checks, retries with backoff, streaming, structured outputs, tool calling
 - Per-task routing profiles + Multi-Model Evaluation for important tasks
 - Cost budgets per user/project with warnings before expensive operations
+- Repository unification over the SQLite/Postgres data layer + real migrations
+- Embedded Unicode (Arabic-capable) font for PDF export
 
 ## Phase 4 — Creative Studio
 
