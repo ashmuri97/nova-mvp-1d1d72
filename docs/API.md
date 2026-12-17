@@ -268,7 +268,37 @@ Lists the project's image artifacts without loading their base64 content:
 
 Serves the stored PNG bytes of an image artifact (`Content-Type: image/png`, inline disposition, `Cache-Control: no-store`). Requires authentication; like all GET downloads, the session token may be passed as `?token=` so `<img>` tags work without custom headers. Returns `400` when the artifact exists but is not an image, `404` otherwise (including artifacts owned by someone else — existence is not leaked).
 
-Honest limitations: generation only (editing/variations are planned, not implemented); one image per request; flat per-image cost, no token accounting; images live inline in the database as base64 (~1.33× the PNG size — no binary object store yet); the project-scope budget spend still sums chat messages only, so image cost is visible in the user scope and the usage summary; CI tests run against a stub provider — no live media provider is exercised.
+Honest limitations: one image per request; flat per-image cost, no token accounting; images live inline in the database as base64 (~1.33× the PNG size — no binary object store yet); the project-scope budget spend still sums chat messages only, so image cost is visible in the user scope and the usage summary; CI tests run against a stub provider — no live media provider is exercised.
+
+## Creative Studio: image editing — Phase 4 (tranche 4)
+
+Prompt-driven editing of a stored project image. The `ImageGateway` keeps a separate edit chain: only models that declared edit support (`canEdit`) and support the requested size are tried, ranked by quality then edit cost, with the same per-model retries and fallback as generation. The same honest no-fallback policy applies twice over: when no configured model can edit, the answer is a clear `503` — and an edit is never silently served by a fresh text-to-image generation.
+
+Editing is **non-destructive**: the result is stored as a new `image` artifact and the source artifact is left untouched; the linkage is recorded in the new artifact's version note, the audit row (`image.edit`) and the report's `source` field. The edit cost is a `usage_events` row (`image_edit`), covered by the usage summary and budget warnings with no special case.
+
+The provider call is OpenAI-compatible `POST {base}/images/edits` as `multipart/form-data` with the source PNG attached as a file part and `response_format: b64_json` for inline bytes (a URL-only answer fails with a clear error rather than being fetched). The flat edit cost defaults to the generation cost and is configurable via `NOVA_IMAGE_COST_PER_EDIT`.
+
+### POST /api/projects/:id/images/:artifactId/edit
+
+```json
+{ "prompt": "أضف ثلوجاً على القمم", "size": "1024x1024" }
+```
+
+`artifactId` must be an image artifact of this project; `size` is optional (default `1024x1024`, same three sizes). The prompt is required (≤ 4000 characters, becomes the new artifact's name). On a project with a branding kit, the style block is appended to the edit prompt as guidance — the same policy as generation.
+
+```json
+{
+  "artifact": { "id": 13, "name": "أضف ثلوجاً على القمم", "kind": "image", "version": 1, "createdAt": "..." },
+  "imageUrl": "/api/artifacts/13/image",
+  "source": { "id": 12, "name": "مشهد جبلي" },
+  "image": { "provider": "openai-compatible", "model": "gpt-image-1", "size": "1024x1024", "costCredits": 4, "latencyMs": 9034 },
+  "budget": { "scopes": [{ "scope": "user", "limit": null, "spent": 8, "remaining": null }], "warnings": [] }
+}
+```
+
+Errors: `400` (missing/oversized prompt, unsupported size, source artifact is not an image), `404` (source artifact not found, not in this project, or not owned — existence is not leaked), `503` (no provider configured for editing / none supports the size).
+
+Honest limitations: prompt-driven edits of the whole image only — no mask uploads, no inpainting regions, no variations endpoint; the branding style block is guidance (providers vary in adherence, nothing claims brand enforcement); flat per-edit cost, no token accounting; the source and the edited image both live inline in the database as base64; CI tests the wire against a stub media provider — no live provider is exercised.
 
 ## Creative Studio: branding kit — Phase 4 (tranche 2)
 

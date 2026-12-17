@@ -25,6 +25,18 @@ export interface ImageRequest {
   size: ImageSize;
 }
 
+/**
+ * An edit request (Phase 4, tranche 4): the source is a stored "image"
+ * artifact's PNG bytes (base64), never a provider URL. Models that cannot
+ * edit are skipped by the edit chain — the request never degrades into a
+ * text-to-image generation.
+ */
+export interface ImageEditRequest {
+  sourceB64Png: string;
+  prompt: string;
+  size: ImageSize;
+}
+
 export interface ImageResult {
   /** PNG image bytes, base64-encoded (providers are asked for b64_json). */
   base64Png: string;
@@ -48,6 +60,16 @@ export interface ImageModelInfo {
   /** Whether the provider is configured and reachable in this deployment. */
   isEnabled: () => boolean;
   generate: (req: ImageRequest) => Promise<ImageResult>;
+  /**
+   * Whether this model can edit existing images (Phase 4, tranche 4).
+   * Models without it are skipped for edit requests — a model that can only
+   * generate never receives an edit, and nothing pretends otherwise.
+   */
+  canEdit?: boolean;
+  /** Flat cost in credits per edited image (defaults to costPerImage). */
+  costPerEdit?: number;
+  /** Edit an existing image; required when canEdit is true. */
+  edit?: (req: ImageEditRequest) => Promise<ImageResult>;
   /** Optional provider health probe (same shape as the chat models). */
   healthCheck?: () => Promise<HealthStatus>;
 }
@@ -60,6 +82,8 @@ export interface ImageModelDescriptor {
   costPerImage: number;
   quality: number;
   enabled: boolean;
+  /** Whether edit requests can be served (reported honestly, never assumed). */
+  canEdit: boolean;
 }
 
 export interface ImageRetryOptions {
@@ -110,6 +134,7 @@ export class ImageGateway {
       costPerImage: m.costPerImage,
       quality: m.quality,
       enabled: m.isEnabled(),
+      canEdit: m.canEdit === true && typeof m.edit === 'function',
     }));
   }
 
@@ -124,6 +149,24 @@ export class ImageGateway {
   estimateCost(size: ImageSize): number | null {
     const chain = this.chain(size);
     return chain.length === 0 ? null : Math.min(...chain.map((m) => m.costPerImage));
+  }
+
+  /**
+   * Ranked chain for an edit request: enabled models that declared edit
+   * support (canEdit + an edit function) and support the size, ranked by
+   * quality, ties broken by lower edit cost. Generation-only models are
+   * excluded — an edit is never silently served by a fresh generation.
+   */
+  editChain(size: ImageSize): ImageModelInfo[] {
+    return this.models
+      .filter((m) => m.isEnabled() && m.canEdit === true && typeof m.edit === 'function' && m.sizes.includes(size))
+      .sort((a, b) => (b.quality - a.quality) || ((a.costPerEdit ?? a.costPerImage) - (b.costPerEdit ?? b.costPerImage)));
+  }
+
+  /** Cheapest configured edit cost for a size (pre-execution estimates). */
+  estimateEditCost(size: ImageSize): number | null {
+    const chain = this.editChain(size);
+    return chain.length === 0 ? null : Math.min(...chain.map((m) => m.costPerEdit ?? m.costPerImage));
   }
 
   private async backoff(attempt: number): Promise<void> {
@@ -159,6 +202,39 @@ export class ImageGateway {
     }
     throw new Error(
       `All image models failed for size ${req.size}: ${lastError instanceof Error ? lastError.message : String(lastError)}`
+    );
+  }
+
+  /**
+   * Edit an existing image, trying each edit-capable model in the ranked
+   * chain with the same per-model retries and backoff as generate. Throws
+   * when the chain is empty (no configured model can edit this size) or
+   * every model kept failing; it never falls back to plain generation and
+   * never fabricates an image.
+   */
+  async edit(req: ImageEditRequest): Promise<ImageResult> {
+    const chain = this.editChain(req.size);
+    if (chain.length === 0) {
+      throw new Error(`No enabled image model supports editing size ${req.size}`);
+    }
+    const maxAttempts = Math.max(1, this.retry.maxRetries + 1);
+    let lastError: unknown = null;
+    for (const model of chain) {
+      const editFn = model.edit;
+      if (!editFn) continue;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          return await editFn(req);
+        } catch (err) {
+          lastError = err;
+          if (attempt < maxAttempts) {
+            await this.backoff(attempt);
+          }
+        }
+      }
+    }
+    throw new Error(
+      `All image models failed to edit size ${req.size}: ${lastError instanceof Error ? lastError.message : String(lastError)}`
     );
   }
 }

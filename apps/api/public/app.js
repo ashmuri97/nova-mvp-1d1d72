@@ -55,6 +55,7 @@ const I18N = {
     noSearchResults: 'لا نتائج.', searchInFiles: 'ملف', searchInMemory: 'ذاكرة',
     images: 'الصور', imagePrompt: 'وصف الصورة', generateImage: 'توليد صورة', imageSize: 'الحجم',
     noImages: 'لا توجد صور بعد. اكتب وصفاً وولّد أول صورة.', generatingImage: 'جارٍ توليد الصورة…', view: 'عرض',
+    editImage: 'تعديل', editPrompt: 'صف التعديل المطلوب على الصورة…', editingImage: 'جارٍ تعديل الصورة…', applyEdit: 'تطبيق التعديل', cancelEdit: 'إلغاء',
     branding: 'الهوية البصرية', brandName: 'اسم العلامة', brandColors: 'لوحة الألوان', brandColorName: 'اسم اللون',
     addColor: 'إضافة لون', brandFonts: 'الخطوط (مفصولة بفواصل)', brandTone: 'نبرة العلامة',
     brandAssets: 'الأصول (شعارات وصور وأيقونات)', addAsset: 'إضافة أصل', assetFile: 'الملف المرتبط',
@@ -100,6 +101,7 @@ const I18N = {
     noSearchResults: 'No results.', searchInFiles: 'file', searchInMemory: 'memory',
     images: 'Images', imagePrompt: 'Image prompt', generateImage: 'Generate image', imageSize: 'Size',
     noImages: 'No images yet. Describe one and generate the first.', generatingImage: 'Generating image…', view: 'View',
+    editImage: 'Edit', editPrompt: 'Describe the edit you want…', editingImage: 'Editing image…', applyEdit: 'Apply edit', cancelEdit: 'Cancel',
     branding: 'Branding', brandName: 'Brand name', brandColors: 'Color palette', brandColorName: 'Color name',
     addColor: 'Add color', brandFonts: 'Fonts (comma-separated)', brandTone: 'Brand tone',
     brandAssets: 'Assets (logos, images, icons)', addAsset: 'Add asset', assetFile: 'Linked file',
@@ -120,6 +122,7 @@ const state = {
   project: null,
   tab: 'chat',
   images: [],
+  editingImageId: null,
   branding: null,
   decks: [],
   deckTemplates: [],
@@ -312,8 +315,17 @@ async function tabContentHtml() {
               <div style="margin-top:6px;font-size:.78rem;color:var(--text-muted)">${esc(img.name)}</div>
               <div style="display:flex;gap:6px;margin-top:6px">
                 <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${img.id}/image`)}" download>${t('download')}</a>
+                <button class="btn btn-sm" data-edit-image="${img.id}">${t('editImage')}</button>
                 <button class="btn btn-sm btn-danger" data-del-artifact="${img.id}">${t('deleteFile')}</button>
               </div>
+              ${state.editingImageId === img.id ? `
+              <div style="margin-top:8px">
+                <textarea class="input" id="edit-image-prompt" rows="2" placeholder="${t('editPrompt')}"></textarea>
+                <div style="display:flex;gap:6px;margin-top:6px">
+                  <button class="btn btn-sm btn-primary" id="apply-edit-btn" data-apply-edit="${img.id}">${t('applyEdit')}</button>
+                  <button class="btn btn-sm" id="cancel-edit-btn">${t('cancelEdit')}</button>
+                </div>
+              </div>` : ''}
             </div>`).join('') + '</div>'}
         </div>
       </div>`;
@@ -730,6 +742,26 @@ async function generateImage() {
   }
 }
 
+/* Image editing (tranche 4): non-destructive — the edit produces a new
+   image artifact; the source stays untouched in the gallery. */
+async function applyEditImage(artifactId) {
+  const promptEl = document.getElementById('edit-image-prompt');
+  const btn = document.getElementById('apply-edit-btn');
+  const prompt = promptEl ? promptEl.value.trim() : '';
+  if (!prompt || !state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('editingImage'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/images/${artifactId}/edit`, { prompt });
+    state.editingImageId = null;
+    state.images.unshift(data.artifact);
+    toast(t('toastSaved'));
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+    if (btn) { btn.disabled = false; btn.textContent = t('applyEdit'); }
+  }
+}
+
 async function generateDeck() {
   const topicEl = document.getElementById('deck-topic');
   const templateEl = document.getElementById('deck-template');
@@ -983,6 +1015,13 @@ function wireApp() {
   if (uploadBtn) uploadBtn.onclick = uploadFile;
   const generateBtn = document.getElementById('generate-image-btn');
   if (generateBtn) generateBtn.onclick = generateImage;
+  document.querySelectorAll('[data-edit-image]').forEach((b) => {
+    b.onclick = () => { state.editingImageId = Number(b.dataset.editImage); render(); };
+  });
+  const applyEditBtn = document.getElementById('apply-edit-btn');
+  if (applyEditBtn) applyEditBtn.onclick = () => applyEditImage(Number(applyEditBtn.dataset.applyEdit));
+  const cancelEditBtn = document.getElementById('cancel-edit-btn');
+  if (cancelEditBtn) cancelEditBtn.onclick = () => { state.editingImageId = null; render(); };
   const generateDeckBtn = document.getElementById('generate-deck-btn');
   if (generateDeckBtn) generateDeckBtn.onclick = generateDeck;
   const deckTemplateSel = document.getElementById('deck-template');
