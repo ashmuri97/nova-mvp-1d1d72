@@ -12,6 +12,7 @@ Download/export endpoints also accept `?token=<token>` as a query parameter (GET
 | POST | `/api/auth/login` | `{email, password}` | returns `{token, user}` |
 | POST | `/api/auth/logout` | — | revokes the session |
 | GET | `/api/me` | — | current user profile + credits |
+| PATCH | `/api/me` | `{budgetCredits: number \| null}` | set/clear the user-level cost budget (soft limit, credits); null removes it |
 
 ## Projects
 
@@ -20,7 +21,7 @@ Download/export endpoints also accept `?token=<token>` as a query parameter (GET
 | GET | `/api/projects` | list own projects |
 | POST | `/api/projects` | `{name, description?}` |
 | GET | `/api/projects/:id` | ownership enforced |
-| PATCH | `/api/projects/:id` | `{name?, description?, status?}` (active/paused/archived) |
+| PATCH | `/api/projects/:id` | `{name?, description?, status?, budgetCredits?}` (status active/paused/archived; budgetCredits number or null) |
 | DELETE | `/api/projects/:id` | cascades conversations, files, memory |
 
 ## Project memory
@@ -44,7 +45,7 @@ Download/export endpoints also accept `?token=<token>` as a query parameter (GET
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/projects/:id/chat` | `{message, conversationId?, fileIds?, responseFormat?, profile?}` — full orchestrator pipeline; project memory + files auto-included as context |
+| POST | `/api/projects/:id/chat` | `{message, conversationId?, fileIds?, responseFormat?, profile?, mme?}` — full orchestrator pipeline; project memory + files auto-included as context |
 | POST | `/api/chat` | quick chat without a project; same options |
 | POST | `/api/projects/:id/chat/stream` | **SSE streaming** variant of the pipeline (delta/done/error events) |
 | POST | `/api/chat/stream` | **SSE streaming** quick chat |
@@ -69,7 +70,7 @@ Chat response shape:
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/usage/summary` | credits balance + per-provider/model/task aggregates |
+| GET | `/api/usage/summary` | credits balance + per-provider/model/task aggregates + budget status (user and per project) |
 | GET | `/api/models` | gateway registry: capabilities, quality, speed, costs, enabled |
 | GET | `/api/health` | liveness |
 
@@ -143,3 +144,45 @@ Chat requests accept `"profile"` ∈ `quality` / `balanced` / `economy`:
 - `economy` — cheapest capable model first (identical to the legacy `preferCost` behavior)
 
 When omitted, the orchestrator derives the profile from task complexity: simple → `economy`, standard → `balanced`, deep → `quality`. The chosen profile is returned in the response `plan.profile`.
+
+## Cost budgets & Multi-Model Evaluation — Phase 3 (tranche 2)
+
+### Cost budgets (soft limits)
+
+Budgets are spending limits in credits, tracked per user (`PATCH /api/me`) and optionally per project (`budgetCredits` on `PATCH /api/projects/:id`). They never block an operation — the hard limit remains the credit balance (402). Their job is to warn:
+
+- **Before**: when the estimated cost of a chat operation exceeds the remaining budget, the response `budget.warnings` says so (the operation still runs).
+- **After**: when accumulated spend reaches 80% (`budgetWarnings` near-limit) or 100% of a configured budget.
+
+Every chat response carries a `budget` object:
+
+```json
+{
+  "budget": {
+    "scopes": [
+      { "scope": "user", "limit": 100, "spent": 8.5, "remaining": 91.5 },
+      { "scope": "project", "limit": 50, "spent": 3.2, "remaining": 46.8 }
+    ],
+    "warnings": ["اقترب استهلاك ميزانية المستخدم من حده (85%)"]
+  }
+}
+```
+
+`GET /api/usage/summary` includes the same status as `budgets: { user: {limit, spent, remaining}, projects: [{id, name, limit, spent, remaining}] }`. `null` limits mean "no budget configured".
+
+### Multi-Model Evaluation (MME)
+
+Chat requests accept `"mme": true`. The gateway runs the top-3 ranked external models **in parallel** (the local engine is never an MME candidate — it is the fallback, not a competitor), scores every successful response with a **deterministic heuristic** (language match, length adequacy, structure, JSON validity when requested — not an LLM judge), and returns the best answer. Responses carry an `evaluation` object:
+
+```json
+{
+  "evaluation": {
+    "candidates": [{ "model": "gpt-4o-mini", "provider": "openai-compatible", "score": 6, "costCredits": 0.4, "latencyMs": 812 }],
+    "failed": [{ "model": "other", "reason": "Provider HTTP 500" }],
+    "chosen": "gpt-4o-mini",
+    "reason": "highest heuristic score (6) among 1 evaluated candidate(s)"
+  }
+}
+```
+
+When every candidate fails (or no external model is registered), MME degrades to the standard fallback chain and `evaluation.reason` says so. Because judging needs every candidate's full answer, streaming requests with `mme` deliver the winning text as a **single delta**, with the evaluation and budget on the SSE `done` event.

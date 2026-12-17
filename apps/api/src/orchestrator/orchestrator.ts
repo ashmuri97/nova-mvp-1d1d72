@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ModelGateway } from '../gateway/registry.js';
-import { CompletionResult, ResponseFormat, RoutingProfile, TaskKind } from '../gateway/types.js';
+import { ChatMessage, CompletionResult, MmeEvaluation, ResponseFormat, RoutingProfile, TaskKind } from '../gateway/types.js';
 import { extractJson } from '../gateway/util.js';
 import { StreamCallback } from '../gateway/streaming.js';
 import { detectLanguage, Language } from '../language.js';
 import { HttpError } from '../router.js';
+import { BudgetSummary, budgetStatus, budgetWarnings, estimateCostCredits } from '../budget.js';
 
 const AR_KEYWORDS: Array<[TaskKind, string[]]> = [
   ['data', ['بيانات', 'جدول', 'csv', 'excel', 'إحصاء', 'احصاء', 'متوسط', 'تحليل بيانات', 'أعمدة', 'رسوم بيانية']],
@@ -36,6 +37,8 @@ export interface OrchestratorContextInput {
   responseFormat?: ResponseFormat;
   /** Routing profile override; derived from complexity when omitted. */
   profile?: RoutingProfile;
+  /** Multi-Model Evaluation: run top external models in parallel and pick the best (Phase 3, tranche 2). */
+  mme?: boolean;
 }
 
 export interface OrchestratorPlan {
@@ -43,6 +46,7 @@ export interface OrchestratorPlan {
   language: Language;
   complexity: 'simple' | 'standard' | 'deep';
   profile: RoutingProfile;
+  mme: boolean;
   steps: string[];
   contextSources: string[];
 }
@@ -51,6 +55,8 @@ export interface OrchestratorResult {
   plan: OrchestratorPlan;
   completion: CompletionResult;
   validation: { passed: boolean; checks: string[]; warnings: string[] };
+  budget: BudgetSummary;
+  evaluation?: MmeEvaluation;
   messageId: number;
   conversationId: number;
 }
@@ -194,6 +200,7 @@ export class Orchestrator {
       language,
       complexity,
       profile,
+      mme: input.mme === true,
       steps: buildPlanSteps(taskKind, language, complexity),
       contextSources: sources,
     };
@@ -256,32 +263,74 @@ export class Orchestrator {
     return Number(msgRes.lastInsertRowid);
   }
 
+  /**
+   * Pre-execution budget warnings (Phase 3, tranche 2): estimate the cost of
+   * this operation from the head of the routed chain and warn when the
+   * estimate exceeds the remaining budget of any scope. Warnings never block.
+   */
+  private budgetPreWarnings(userId: number, projectId: number | undefined, plan: OrchestratorPlan, promptText: string): string[] {
+    const statuses = budgetStatus(this.db, userId, projectId);
+    const warnings: string[] = [];
+    const head = this.gateway.route(plan.taskKind, plan.language, { profile: plan.profile })[0];
+    if (!head) return warnings;
+    const estimate = estimateCostCredits(promptText, head);
+    for (const s of statuses) {
+      if (s.remaining === null) continue;
+      if (estimate > s.remaining) {
+        warnings.push(
+          plan.language === 'ar'
+            ? `التكلفة المقدرة لهذه العملية (نحو ${estimate.toFixed(2)} رصيد) تتجاوز الميزانية المتبقية لـ${s.scope === 'user' ? 'المستخدم' : 'المشروع'} (${s.remaining.toFixed(2)})`
+            : `Estimated cost of this operation (~${estimate.toFixed(2)} credits) exceeds the remaining ${s.scope} budget (${s.remaining.toFixed(2)})`
+        );
+      }
+    }
+    return warnings;
+  }
+
+  /** Final budget summary: fresh spend plus pre- and post-execution warnings. */
+  private buildBudget(userId: number, projectId: number | undefined, plan: OrchestratorPlan, preWarnings: string[]): BudgetSummary {
+    const statuses = budgetStatus(this.db, userId, projectId);
+    return { scopes: statuses, warnings: [...preWarnings, ...budgetWarnings(statuses, plan.language)] };
+  }
+
   async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
     const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
     const responseFormat = input.responseFormat ?? 'text';
+    const messages: ChatMessage[] = [
+      { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
+      { role: 'user', content: goal },
+    ];
+    const preWarnings = this.budgetPreWarnings(userId, input.projectId, plan, messages.map((m) => m.content).join('\n'));
 
-    const completion = await this.gateway.complete(
-      {
-        messages: [
-          { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
-          { role: 'user', content: goal },
-        ],
-        taskKind: plan.taskKind,
-        language: plan.language,
-        responseFormat,
-      },
-      { profile: plan.profile }
-    );
+    let completion: CompletionResult;
+    let evaluation: MmeEvaluation | undefined;
+    if (plan.mme) {
+      const evaluated = await this.gateway.completeEvaluated(
+        { messages, taskKind: plan.taskKind, language: plan.language, responseFormat },
+        { profile: plan.profile }
+      );
+      completion = evaluated.result;
+      evaluation = evaluated.evaluation;
+    } else {
+      completion = await this.gateway.complete(
+        { messages, taskKind: plan.taskKind, language: plan.language, responseFormat },
+        { profile: plan.profile }
+      );
+    }
 
     const validation = this.validate(goal, completion, plan.language, responseFormat);
     const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
+    const budget = this.buildBudget(userId, input.projectId, plan, preWarnings);
 
-    return { plan, completion, validation, messageId, conversationId: convId };
+    return { plan, completion, validation, budget, evaluation, messageId, conversationId: convId };
   }
 
   /**
    * Streaming variant of run(): identical understanding/planning/persistence,
    * but the completion is streamed to onDelta as it is produced.
+   *
+   * With mme the evaluation needs every candidate's full answer before it can
+   * choose, so the winning text is delivered as a single delta after judging.
    */
   async runStream(
     userId: number,
@@ -291,24 +340,34 @@ export class Orchestrator {
   ): Promise<OrchestratorResult> {
     const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
     const responseFormat = input.responseFormat ?? 'text';
+    const messages: ChatMessage[] = [
+      { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
+      { role: 'user', content: goal },
+    ];
+    const preWarnings = this.budgetPreWarnings(userId, input.projectId, plan, messages.map((m) => m.content).join('\n'));
 
-    const completion = await this.gateway.completeStream(
-      {
-        messages: [
-          { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
-          { role: 'user', content: goal },
-        ],
-        taskKind: plan.taskKind,
-        language: plan.language,
-        responseFormat,
-      },
-      onDelta,
-      { profile: plan.profile }
-    );
+    let completion: CompletionResult;
+    let evaluation: MmeEvaluation | undefined;
+    if (plan.mme) {
+      const evaluated = await this.gateway.completeEvaluated(
+        { messages, taskKind: plan.taskKind, language: plan.language, responseFormat },
+        { profile: plan.profile }
+      );
+      completion = evaluated.result;
+      evaluation = evaluated.evaluation;
+      onDelta(completion.text);
+    } else {
+      completion = await this.gateway.completeStream(
+        { messages, taskKind: plan.taskKind, language: plan.language, responseFormat },
+        onDelta,
+        { profile: plan.profile }
+      );
+    }
 
     const validation = this.validate(goal, completion, plan.language, responseFormat);
     const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
+    const budget = this.buildBudget(userId, input.projectId, plan, preWarnings);
 
-    return { plan, completion, validation, messageId, conversationId: convId };
+    return { plan, completion, validation, budget, evaluation, messageId, conversationId: convId };
   }
 }

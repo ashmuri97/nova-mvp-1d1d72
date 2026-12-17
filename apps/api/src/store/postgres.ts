@@ -36,6 +36,9 @@ export const POSTGRES_MIGRATIONS = [
   'CREATE TABLE IF NOT EXISTS usage_events (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL, model TEXT NOT NULL, task_kind TEXT NOT NULL, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id);',
   "CREATE TABLE IF NOT EXISTS audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE SET NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
   "CREATE INDEX IF NOT EXISTS idx_files_fts ON files USING gin (to_tsvector('simple', content_text));",
+  // Phase 3, tranche 2: cost budgets (nullable soft limits; SQLite adds them via ALTER in ../db.ts)
+  'ALTER TABLE users ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
+  'ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget_credits DOUBLE PRECISION;',
 ];
 
 /**

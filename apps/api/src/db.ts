@@ -11,6 +11,7 @@ export function openDatabase(dbPath: string = process.env.NOVA_DB_PATH || DEFAUL
   db.exec('PRAGMA foreign_keys = ON;');
   migrate(db);
   migratePhase2(db);
+  migratePhase3(db);
   return db;
 }
 
@@ -214,5 +215,21 @@ export function ftsAvailable(db: DatabaseSync): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Phase-3 tranche-2 migrations: cost budgets. Adds a nullable
+ * `budget_credits` column to users and projects (null = no budget / unlimited
+ * warnings-wise). Soft limits only — the hard limit stays the credit balance.
+ */
+function migratePhase3(db: DatabaseSync): void {
+  const userCols = (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!userCols.includes('budget_credits')) {
+    db.exec('ALTER TABLE users ADD COLUMN budget_credits REAL;');
+  }
+  const projectCols = (db.prepare('PRAGMA table_info(projects)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!projectCols.includes('budget_credits')) {
+    db.exec('ALTER TABLE projects ADD COLUMN budget_credits REAL;');
   }
 }
