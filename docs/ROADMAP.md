@@ -41,9 +41,13 @@ Known Phase-2 limitations (honest):
 - ✅ Multi-Model Evaluation (MME) — `mme: true` chat option; top-3 ranked external models run in parallel, scored by a deterministic heuristic (language match, length adequacy, structure, JSON validity), best answer returned with a full `evaluation` report (candidates, failures, chosen, reason); degrades to the standard fallback chain when candidates fail; streaming delivers the winning text as a single delta
 - ✅ Phase-3 tranche-2 test suite (budget migration/setters/spend/warnings, cost estimator, heuristic scorer, MME selection + fallback, orchestrator integration, HTTP + SSE coverage)
 
+## Done — Phase 3 (Model Gateway expansion, tranche 3)
+
+- ✅ Tool calling (project tools) — `useTools: true` chat option; four server-side tools scoped to the project (`search_knowledge` FTS5, `list_memory`, `list_files`, `read_file`) offered to the model in the OpenAI-compatible function shape; the orchestrator executes requested calls, feeds JSON results back for up to 3 model → tools → model rounds, caps the loop with a warning, reports every call in `toolUsage`, and honestly warns when the local engine cannot call tools
+- ✅ Phase-3 tranche-3 test suite (tool definitions/execution + ownership scoping, adapter wire mapping of tool messages + tool_calls parsing, local-engine behavior, orchestrator loop + cap + refused calls, HTTP + SSE coverage)
+
 ## Next — Phase 3 (continued)
 
-- Tool calling (function calling) in the gateway and orchestrator
 - Repository unification over the SQLite/Postgres data layer + real migrations
 - Embedded Unicode (Arabic-capable) font for PDF export
 

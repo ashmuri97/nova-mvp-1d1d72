@@ -45,7 +45,7 @@ Download/export endpoints also accept `?token=<token>` as a query parameter (GET
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/projects/:id/chat` | `{message, conversationId?, fileIds?, responseFormat?, profile?, mme?}` — full orchestrator pipeline; project memory + files auto-included as context |
+| POST | `/api/projects/:id/chat` | `{message, conversationId?, fileIds?, responseFormat?, profile?, mme?, useTools?}` — full orchestrator pipeline; project memory + files auto-included as context |
 | POST | `/api/chat` | quick chat without a project; same options |
 | POST | `/api/projects/:id/chat/stream` | **SSE streaming** variant of the pipeline (delta/done/error events) |
 | POST | `/api/chat/stream` | **SSE streaming** quick chat |
@@ -186,3 +186,19 @@ Chat requests accept `"mme": true`. The gateway runs the top-3 ranked external m
 ```
 
 When every candidate fails (or no external model is registered), MME degrades to the standard fallback chain and `evaluation.reason` says so. Because judging needs every candidate's full answer, streaming requests with `mme` deliver the winning text as a **single delta**, with the evaluation and budget on the SSE `done` event.
+
+## Tool calling (project tools) — Phase 3 (tranche 3)
+
+Project chats accept `"useTools": true`. The orchestrator offers the model four server-side tools scoped to the conversation's project — `search_knowledge` (FTS5 across files + memory), `list_memory`, `list_files`, `read_file` — and executes every tool call the model requests, feeding JSON results back for up to 3 model → tools → model rounds. Execution always happens server-side, scoped to the project: the model can only ask, never run.
+
+Responses carry `plan.tools` (offered names) and, when calls were executed, `toolUsage`:
+
+```json
+{
+  "plan": { "tools": ["search_knowledge", "list_memory", "list_files", "read_file"] },
+  "toolUsage": [{ "name": "read_file", "ok": true, "result": { "name": "notes.txt", "mime": "text/plain", "text": "..." } }],
+  "validation": { "warnings": [] }
+}
+```
+
+Honest limitations: tool execution failures are reported to the model (and in `toolUsage`) instead of throwing; the local engine cannot call tools — when it serves the answer, a warning says so; when the model keeps requesting tools, the loop stops at 3 rounds with a warning; `useTools` on quick chats without a project offers no tools. When both `useTools` and `mme` are set, the tool loop takes precedence. Streaming requests with `useTools` deliver the final text as a single delta, with `toolUsage` on the SSE `done` event.
