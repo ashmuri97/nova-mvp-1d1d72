@@ -51,6 +51,27 @@ export interface ImageGenerationReport {
   budget: BudgetSummary;
 }
 
+export interface EditImageInput {
+  /** The stored "image" artifact to edit (must belong to this project). */
+  artifactId: number;
+  prompt: string;
+  size?: unknown;
+  /**
+   * Optional style block appended after the user prompt (branding kit).
+   * Not part of the 4000-char validation, which applies to the user prompt.
+   */
+  promptSuffix?: string;
+}
+
+export interface ImageEditReport {
+  artifact: { id: number; name: string; kind: string; version: number; createdAt: string };
+  imageUrl: string;
+  /** The untouched source image the edit started from (non-destructive). */
+  source: { id: number; name: string };
+  image: { provider: string; model: string; size: string; costCredits: number; latencyMs: number };
+  budget: BudgetSummary;
+}
+
 /** Pre-execution estimate warning: never blocks, mirrors the chat flow. */
 function preBudgetWarnings(
   statuses: Awaited<ReturnType<typeof budgetStatus>>,
@@ -142,6 +163,87 @@ export async function listProjectImages(
     'SELECT id, name, version, created_at, updated_at FROM artifacts WHERE project_id = ? AND kind = ? ORDER BY updated_at DESC',
     [projectId, 'image']
   );
+}
+
+/**
+ * Edit a stored project image (Phase 4, tranche 4) through the ImageGateway's
+ * edit chain and store the result as a NEW "image" artifact — editing is
+ * non-destructive: the source artifact is never modified or removed. The
+ * linkage lives in the version note, the audit row and the report. An edit
+ * cost is recorded as a usage_events row (task_kind "image_edit").
+ *
+ * Honest limitations, deliberately documented rather than hidden:
+ * - No mask support: the whole source image is sent with the edit prompt.
+ * - No variations endpoint; only prompt-driven edits over the stored PNG.
+ * - Same no-fallback policy as generation: when no configured model can edit
+ *   the requested size the caller gets a clear 503, never a fresh
+ *   text-to-image generation pretending to be an edit.
+ */
+export async function editProjectImage(
+  db: DataStore,
+  imageGateway: ImageGateway,
+  userId: number,
+  projectId: number,
+  input: EditImageInput,
+  language: Language = 'ar'
+): Promise<ImageEditReport> {
+  const prompt = (input.prompt ?? '').trim();
+  if (!prompt) throw new HttpError(400, 'Prompt is required');
+  if (prompt.length > 4000) throw new HttpError(400, 'Prompt must be at most 4000 characters');
+  let size: ImageSize = '1024x1024';
+  if (input.size !== undefined) {
+    if (!isImageSize(input.size)) {
+      throw new HttpError(400, 'size must be one of 1024x1024, 1024x1792, 1792x1024');
+    }
+    size = input.size;
+  }
+  const source = await db.get<{ id: number; name: string; content: string; kind: string; owner: number | null }>(
+    'SELECT a.id, a.name, a.content, a.kind, p.user_id AS owner FROM artifacts a LEFT JOIN projects p ON p.id = a.project_id WHERE a.id = ? AND a.project_id = ?',
+    [input.artifactId, projectId]
+  );
+  if (!source || source.owner !== userId) throw new HttpError(404, 'Source image artifact not found');
+  if (source.kind !== 'image') throw new HttpError(400, 'Artifact is not an image');
+  if (imageGateway.editChain(size).length === 0) {
+    throw new HttpError(503, `No image provider is configured for editing (or none supports size ${size})`);
+  }
+
+  const preWarnings = preBudgetWarnings(await budgetStatus(db, userId, projectId), imageGateway.estimateEditCost(size), language);
+  const fullPrompt = input.promptSuffix ? `${input.prompt}\n\n${input.promptSuffix}` : input.prompt;
+  const image: ImageResult = await imageGateway.edit({ sourceB64Png: source.content, prompt: fullPrompt, size });
+
+  const name = prompt.replace(/\s+/g, ' ').slice(0, 60) || `edit-${Date.now()}`;
+  const res = await db.insert(
+    'INSERT INTO artifacts (project_id, conversation_id, kind, name, content, version) VALUES (?, NULL, ?, ?, ?, 1)',
+    [projectId, 'image', name, image.base64Png]
+  );
+  await db.run(
+    'INSERT INTO artifact_versions (artifact_id, version, content, note, created_by) VALUES (?, 1, ?, ?, ?)',
+    [res.id, image.base64Png, `edited image (${size}) from artifact ${input.artifactId} via ${image.model}`, userId]
+  );
+  await db.run(
+    'INSERT INTO usage_events (user_id, provider, model, task_kind, tokens_in, tokens_out, cost_credits, latency_ms) VALUES (?, ?, ?, ?, 0, 0, ?, ?)',
+    [userId, image.provider, image.model, 'image_edit', image.costCredits, image.latencyMs]
+  );
+  await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+    userId, 'image.edit', `artifact ${res.id} edited from artifact ${input.artifactId} (${size}) via ${image.model}`,
+  ]);
+
+  const statuses = await budgetStatus(db, userId, projectId);
+  const budget: BudgetSummary = { scopes: statuses, warnings: [...preWarnings, ...budgetWarnings(statuses, language)] };
+
+  return {
+    artifact: { id: res.id, name, kind: 'image', version: 1, createdAt: new Date().toISOString() },
+    imageUrl: `/api/artifacts/${res.id}/image`,
+    source: { id: source.id, name: source.name },
+    image: {
+      provider: image.provider,
+      model: image.model,
+      size: image.size,
+      costCredits: image.costCredits,
+      latencyMs: image.latencyMs,
+    },
+    budget,
+  };
 }
 
 /** Fetch one image artifact's PNG bytes (ownership checked by the caller). */

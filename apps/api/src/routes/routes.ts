@@ -9,7 +9,7 @@ import {
   getVersionContent, deleteArtifact,
 } from '../artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../search/search.js';
-import { generateProjectImage, listProjectImages, getImageArtifactPng } from '../creative/images.js';
+import { generateProjectImage, listProjectImages, getImageArtifactPng, editProjectImage } from '../creative/images.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -487,6 +487,29 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     return generateProjectImage(
       db, imageGateway, user.id, project.id,
       { prompt: b.prompt ?? '', size: b.size, promptSuffix },
+      language
+    );
+  });
+
+  // Edit a stored project image (Phase 4, tranche 4): non-destructive — the
+  // result is stored as a new "image" artifact, the source is untouched.
+  // Requires a provider that can edit; an unconfigured deployment answers
+  // 503 instead of silently generating a fresh image.
+  router.post('/api/projects/:id/images/:artifactId/edit', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { prompt?: string; size?: unknown };
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    // The branding kit style block rides the edit prompt too (guidance).
+    let promptSuffix: string | undefined;
+    const kit = await getBrandingKit(db, project.id);
+    if (kitHasContent(kit)) {
+      promptSuffix = buildBrandPrompt(kit, language);
+    }
+    return editProjectImage(
+      db, imageGateway, user.id, project.id,
+      { artifactId: Number(ctx.params.artifactId), prompt: b.prompt ?? '', size: b.size, promptSuffix },
       language
     );
   });
