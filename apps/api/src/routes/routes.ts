@@ -10,6 +10,7 @@ import {
 } from '../artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../search/search.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng } from '../creative/images.js';
+import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
 import { exportDocx } from '../exports/docx.js';
 import { exportXlsx } from '../exports/xlsx.js';
@@ -474,11 +475,32 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const project = await getProject(ctx, user.id);
     const b = ctx.body as { prompt?: string; size?: unknown };
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    // Branding kit (tranche 2): feed the project's style into the design prompt.
+    let promptSuffix: string | undefined;
+    const kit = await getBrandingKit(db, project.id);
+    if (kitHasContent(kit)) {
+      promptSuffix = buildBrandPrompt(kit, language);
+    }
     return generateProjectImage(
       db, imageGateway, user.id, project.id,
-      { prompt: b.prompt ?? '', size: b.size },
-      locale?.locale === 'en' ? 'en' : 'ar'
+      { prompt: b.prompt ?? '', size: b.size, promptSuffix },
+      language
     );
+  });
+
+  // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------
+  router.get('/api/projects/:id/branding', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { kit: await getBrandingKit(db, project.id) };
+  });
+
+  router.put('/api/projects/:id/branding', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { name?: unknown; colors?: unknown; fonts?: unknown; tone?: unknown; assets?: unknown };
+    return { kit: await saveBrandingKit(db, user.id, project.id, b) };
   });
 
   // Serve a stored image artifact as PNG bytes. Inline disposition so the

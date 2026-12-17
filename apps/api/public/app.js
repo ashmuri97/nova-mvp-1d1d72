@@ -55,6 +55,11 @@ const I18N = {
     noSearchResults: 'لا نتائج.', searchInFiles: 'ملف', searchInMemory: 'ذاكرة',
     images: 'الصور', imagePrompt: 'وصف الصورة', generateImage: 'توليد صورة', imageSize: 'الحجم',
     noImages: 'لا توجد صور بعد. اكتب وصفاً وولّد أول صورة.', generatingImage: 'جارٍ توليد الصورة…', view: 'عرض',
+    branding: 'الهوية البصرية', brandName: 'اسم العلامة', brandColors: 'لوحة الألوان', brandColorName: 'اسم اللون',
+    addColor: 'إضافة لون', brandFonts: 'الخطوط (مفصولة بفواصل)', brandTone: 'نبرة العلامة',
+    brandAssets: 'الأصول (شعارات وصور وأيقونات)', addAsset: 'إضافة أصل', assetFile: 'الملف المرتبط',
+    brandKinds: { logo: 'شعار', image: 'صورة', icon: 'أيقونة' }, saveBranding: 'حفظ الهوية',
+    brandHint: 'تُغذي هذه الهوية تلقائياً برومبتات توليد الصور في هذا المشروع.',
   },
   en: {
     tagline: 'An intelligent completion platform — from idea to finished work',
@@ -91,6 +96,11 @@ const I18N = {
     noSearchResults: 'No results.', searchInFiles: 'file', searchInMemory: 'memory',
     images: 'Images', imagePrompt: 'Image prompt', generateImage: 'Generate image', imageSize: 'Size',
     noImages: 'No images yet. Describe one and generate the first.', generatingImage: 'Generating image…', view: 'View',
+    branding: 'Branding', brandName: 'Brand name', brandColors: 'Color palette', brandColorName: 'Color name',
+    addColor: 'Add color', brandFonts: 'Fonts (comma-separated)', brandTone: 'Brand tone',
+    brandAssets: 'Assets (logos, images, icons)', addAsset: 'Add asset', assetFile: 'Linked file',
+    brandKinds: { logo: 'Logo', image: 'Image', icon: 'Icon' }, saveBranding: 'Save branding',
+    brandHint: 'This kit automatically feeds image generation prompts in this project.',
   },
 };
 
@@ -102,6 +112,7 @@ const state = {
   project: null,
   tab: 'chat',
   images: [],
+  branding: null,
   messages: [],
   conversationId: null,
   conversations: [],
@@ -189,7 +200,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -295,6 +306,42 @@ async function tabContentHtml() {
               </div>
             </div>`).join('') + '</div>'}
         </div>
+      </div>`;
+    }
+    case 'branding': {
+      await Promise.all([loadBranding(), loadFiles()]);
+      const kit = state.branding || { name: '', colors: [], fonts: [], tone: '', assets: [] };
+      const colorRow = (c) => `
+        <div class="brand-color-row" style="display:grid;grid-template-columns:1fr 140px 44px;gap:8px;margin-bottom:8px">
+          <input class="input" data-color-name value="${esc(c.name || '')}" placeholder="${t('brandColorName')}" />
+          <input class="input" data-color-hex value="${esc(c.hex || '#000000')}" placeholder="#RRGGBB" />
+          <span class="badge" data-color-swatch style="background:${esc(c.hex || '#000000')};width:100%;display:inline-block">&nbsp;</span>
+        </div>`;
+      const assetRow = (a) => `
+        <div class="brand-asset-row" style="display:grid;grid-template-columns:1fr 130px 2fr;gap:8px;margin-bottom:8px">
+          <input class="input" data-asset-name value="${esc(a.name || '')}" placeholder="${t('brandName')}" />
+          <select class="input" data-asset-kind>
+            ${['logo', 'image', 'icon'].map((k) => `<option value="${k}" ${a.kind === k ? 'selected' : ''}>${t('brandKinds')[k]}</option>`).join('')}
+          </select>
+          <select class="input" data-asset-file>
+            <option value="">— ${t('assetFile')} —</option>
+            ${state.files.map((f) => `<option value="${f.id}" ${a.fileId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
+          </select>
+        </div>`;
+      return `
+      <div class="card">
+        <h3>${t('branding')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('brandHint')}</div>
+        <input class="input" id="brand-name" value="${esc(kit.name || '')}" placeholder="${t('brandName')}" style="margin-bottom:12px" />
+        <h4>${t('brandColors')}</h4>
+        <div id="brand-colors">${kit.colors.map(colorRow).join('')}</div>
+        <button class="btn btn-sm" id="add-color-btn" style="margin-bottom:12px">+ ${t('addColor')}</button>
+        <input class="input" id="brand-fonts" value="${esc((kit.fonts || []).join(', '))}" placeholder="${t('brandFonts')}" style="margin-bottom:12px" />
+        <textarea class="input" id="brand-tone" rows="2" placeholder="${t('brandTone')}">${esc(kit.tone || '')}</textarea>
+        <h4 style="margin-top:12px">${t('brandAssets')}</h4>
+        <div id="brand-assets">${(kit.assets || []).map(assetRow).join('')}</div>
+        <button class="btn btn-sm" id="add-asset-btn" style="margin-bottom:12px">+ ${t('addAsset')}</button>
+        <div><button class="btn btn-primary" id="save-branding-btn">${t('saveBranding')}</button></div>
       </div>`;
     }
     case 'files': {
@@ -453,6 +500,12 @@ async function loadImages() {
   if (!state.project) return;
   const data = await API.get(`/api/projects/${state.project.id}/images`);
   state.images = data.images || [];
+}
+
+async function loadBranding() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/branding`);
+  state.branding = data.kit || null;
 }
 
 async function loadModels() {
@@ -617,6 +670,77 @@ async function generateImage() {
   }
 }
 
+function addBrandColorRow() {
+  const wrap = document.getElementById('brand-colors');
+  if (!wrap) return;
+  const html = `
+    <div class="brand-color-row" style="display:grid;grid-template-columns:1fr 140px 44px;gap:8px;margin-bottom:8px">
+      <input class="input" data-color-name placeholder="${t('brandColorName')}" />
+      <input class="input" data-color-hex value="#000000" placeholder="#RRGGBB" />
+      <span class="badge" data-color-swatch style="background:#000000;width:100%;display:inline-block">&nbsp;</span>
+    </div>`;
+  wrap.insertAdjacentHTML('beforeend', html);
+  const rows = wrap.querySelectorAll('.brand-color-row');
+  const hexInput = rows[rows.length - 1].querySelector('[data-color-hex]');
+  hexInput.addEventListener('input', () => {
+    const sw = rows[rows.length - 1].querySelector('[data-color-swatch]');
+    if (/^#[0-9a-fA-F]{6}$/.test(hexInput.value.trim())) sw.style.background = hexInput.value.trim();
+  });
+  hexInput.focus();
+}
+
+function addBrandAssetRow() {
+  const wrap = document.getElementById('brand-assets');
+  if (!wrap) return;
+  wrap.insertAdjacentHTML('beforeend', `
+    <div class="brand-asset-row" style="display:grid;grid-template-columns:1fr 130px 2fr;gap:8px;margin-bottom:8px">
+      <input class="input" data-asset-name placeholder="${t('brandName')}" />
+      <select class="input" data-asset-kind">
+        ${['logo', 'image', 'icon'].map((k) => `<option value="${k}">${t('brandKinds')[k]}</option>`).join('')}
+      </select>
+      <select class="input" data-asset-file>
+        <option value="">— ${t('assetFile')} —</option>
+        ${state.files.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}
+      </select>
+    </div>`);
+}
+
+async function saveBranding() {
+  const btn = document.getElementById('save-branding-btn');
+  const colors = [...document.querySelectorAll('.brand-color-row')].map((row) => ({
+    name: row.querySelector('[data-color-name]').value.trim(),
+    hex: row.querySelector('[data-color-hex]').value.trim(),
+  })).filter((c) => c.hex);
+  const assets = [...document.querySelectorAll('.brand-asset-row')].map((row) => {
+    const a = {
+      name: row.querySelector('[data-asset-name]').value.trim(),
+      kind: row.querySelector('[data-asset-kind]').value,
+    };
+    const fileId = row.querySelector('[data-asset-file]').value;
+    if (fileId) a.fileId = Number(fileId);
+    return a;
+  }).filter((a) => a.name);
+  btn.disabled = true;
+  try {
+    await API.request(`/api/projects/${state.project.id}/branding`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: document.getElementById('brand-name').value.trim(),
+        colors,
+        fonts: document.getElementById('brand-fonts').value.split(',').map((f) => f.trim()).filter(Boolean),
+        tone: document.getElementById('brand-tone').value.trim(),
+        assets,
+      }),
+    });
+    toast(t('toastSaved'));
+    await loadBranding();
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+    btn.disabled = false;
+  }
+}
+
 async function addMemory() {
   const kind = document.getElementById('memory-kind').value;
   const key = document.getElementById('memory-key').value.trim();
@@ -770,6 +894,12 @@ function wireApp() {
   if (uploadBtn) uploadBtn.onclick = uploadFile;
   const generateBtn = document.getElementById('generate-image-btn');
   if (generateBtn) generateBtn.onclick = generateImage;
+  const addColorBtn = document.getElementById('add-color-btn');
+  if (addColorBtn) addColorBtn.onclick = addBrandColorRow;
+  const addAssetBtn = document.getElementById('add-asset-btn');
+  if (addAssetBtn) addAssetBtn.onclick = addBrandAssetRow;
+  const saveBrandingBtn = document.getElementById('save-branding-btn');
+  if (saveBrandingBtn) saveBrandingBtn.onclick = saveBranding;
   const addMemoryBtn = document.getElementById('add-memory-btn');
   if (addMemoryBtn) addMemoryBtn.onclick = addMemory;
   const searchBtn = document.getElementById('search-btn');
