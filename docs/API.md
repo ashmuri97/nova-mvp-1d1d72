@@ -532,3 +532,43 @@ Validation policy: a non-object answer, a missing summary, or an unknown verdict
 Errors for both routes: `400` (empty repository — "no files to review" —, an unknown `target`, an invalid `perspective`, or an oversized `target`/`focus`), `401` (no session), `404` (project not found or not owned), `502` (the model's answer did not validate).
 
 Honest limitations, stated rather than hidden: quote verification proves the cited text exists in the snapshot — **not** that the finding drawn from it is correct; the verdict and the findings are the model's opinion, and structural validation checks the shape only; the review sees only the capped snapshot of extracted text (the included/truncated/skipped counts ride the prompt, the report and the stored artifact — a capped review never presents itself as complete); review needs a capable external provider — an unconfigured deployment answers a clear `502` instead of fabricating a review; and the Phase 6 agent runtime (roles, permissions, step/cost budgets, human approval gates) is future work, not claimed here.
+
+## Development Studio: git snapshot history — Phase 5 (tranche 5)
+
+Git-style snapshot versioning for a project's files, with **real git object hashes**: every commit encodes its blobs, a flat tree and a commit object with git's exact object format (SHA-1 of `"<kind> <len>\0" + payload`), so the stored `gitSha` is a genuine git commit SHA-1 and the export endpoint zips a real `.git` repository any git installation can read. The snapshot layer is the files' **extracted text** — the same layer analysis, tests and review work on.
+
+### POST /api/projects/:id/commits
+
+Snapshots the project's current files as one commit (session required).
+
+Request: `{ "message": "…" }` — required, 1…200 characters after trimming.
+
+Response: the commit (`id`, `gitSha`, `treeSha`, `message`, `parentId`, `parentSha`, `filesCount`, `createdAt`), the changes against the parent (`changes` per file: `added`/`removed`/`modified` with hashes and sizes), a `summary`, and `cost` — `{ credits: 0, accountedTaskKind: "git_commit" }`, honestly zero: no model provider is involved. A `git_commit` row lands in `usage_events` (cost 0) and a `git.commit` row in the audit log.
+
+### GET /api/projects/:id/commits
+
+Lists the project's commits (newest first, ≤ 100) without loading contents.
+
+### GET /api/projects/:id/commits/:commitId
+
+One commit with its file list (`name`, `mime`, `blobHash`, `size`) and its parent's summary.
+
+### GET /api/projects/:id/commits/:commitId/diff
+
+The commit's diff against its parent (a root commit reports everything as `added`). Modified files carry a computed line diff (`diff`: ops of `+`/`-`/` ` with text) within the caps; `diffTruncated` flags the ops cap (≤ 400 ops per file) and `diffSkipped` (`"too-large"` beyond 800 lines per side, `"too-many-files"` beyond 20 modified files per response) — skipped is stated, never hidden.
+
+### GET /api/projects/:id/git/status
+
+The working changes: the current files versus the latest commit (`head` is `null` before the first commit and every file is honestly reported as `added`). Same change shape as the diff endpoint, including line diffs within the caps; `clean` is true when nothing differs.
+
+### POST /api/projects/:id/commits/:commitId/restore
+
+Replaces the project's files with the commit's snapshot: names in the commit are inserted or updated, names absent from it are deleted (`restore: { added, updated, deleted, unchanged }`). **The restore is not auto-committed** — it shows as working changes against HEAD until committed, and the response says so (`note`).
+
+### GET /api/projects/:id/commits/:commitId/export
+
+Downloads a ZIP containing a real git repository: `.git/HEAD`, `.git/config`, `.git/refs/heads/main` (the exported commit), every loose object of the commit's chain (blobs, trees, commits — deflate-compressed), plus the commit's files as the working tree. Objects are re-encoded from the stored rows and each hash is asserted against the stored SHA before packing. Session via `Authorization` or `?token=` (download links).
+
+Errors for these routes: `400` (missing/oversized message, an empty project — "no files to commit" —, more than 200 files, duplicate file names, a name containing a path separator, the reserved name `.git`, control characters in a name, or an oversized project for status), `401` (no session), `404` (project or commit not found or not owned), `500` (object hash mismatch or a broken chain — stored data that cannot be re-encoded is an error, never a silent export).
+
+Honest limitations: commits snapshot the **extracted text** — binary fidelity is lost upstream at extraction, so a committed PDF is its text; history is **linear on a single `main` branch** — no branches, merges, remotes, push or pull; the export contains the text layer, not original binaries; line diffs are computed within the documented caps and say so when skipped; restore deletes files absent from the target commit (recoverable through the commits themselves, but destructive to uncommitted working state); and this is a snapshot VCS that speaks git's object format — not a wrapper around the git binary and not a hosting integration.

@@ -85,6 +85,15 @@ const I18N = {
     verdictApprove: 'موافقة', verdictRequestChanges: 'طلب تعديلات', verdictComment: 'ملاحظات',
     quoteVerified: 'اقتباس موثَّق', quoteUnverified: 'اقتباس غير موجود في اللقطة — غير موثَّق',
     reviewQuotes: 'الاقتباسات الموثَّقة', previousReviews: 'المراجعات السابقة', reviewView: 'عرض',
+    git: 'سجل Git', gitHint: 'لقطات للقطة نصية لملفات المشروع بمعرفات git حقيقية: التصدير ملف ZIP يحوي مستودع .git فعلياً يقرؤه git نفسه. التاريخ خطي على فرع واحد بلا remotes أو push/pull أو فروع/دمج — والاستعادة لا تُنشئ لقطة تلقائياً.',
+    gitMessage: 'رسالة اللقطة (حتى 200 حرف)', gitCommit: 'إنشاء لقطة', gitCommitting: 'جارٍ إنشاء اللقطة…',
+    gitNoCommits: 'لا توجد لقطات بعد. ارفع ملفات في تبويب «الملفات» ثم أنشئ أول لقطة.',
+    gitStatusTitle: 'حالة العمل', gitHead: 'آخر لقطة', gitNoHead: 'لا توجد لقطات — كل الملفات غير مثبتة.',
+    gitClean: 'لا تغييرات غير مثبتة — العمل مطابق لآخر لقطة.', gitUncommitted: 'تغييرات غير مثبتة',
+    gitAdded: 'جديد', gitModified: 'معدل', gitRemoved: 'محذوف',
+    gitDiffTruncated: 'الفرق مقتطع عند الحد الموثق', gitDiffTooLarge: 'الفرق متروك — الملف أكبر من حد الأسطر', gitDiffTooMany: 'الفرق متروك — عدد الملفات المعدلة يتجاوز الحد',
+    gitCommitsList: 'اللقطات', gitView: 'عرض', gitRestore: 'استعادة', gitRestoring: 'جارٍ الاستعادة…', gitExport: 'تنزيل مستودع git',
+    gitFiles: 'ملفات اللقطة', gitSha: 'المعرف', gitRestoredNote: 'استُعادت ملفات العمل من اللقطة — لم تُنشأ لقطة جديدة تلقائياً.',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -152,6 +161,15 @@ const I18N = {
     verdictApprove: 'approve', verdictRequestChanges: 'request changes', verdictComment: 'comment',
     quoteVerified: 'verified quote', quoteUnverified: 'quote not found in the snapshot — unverified',
     reviewQuotes: 'Verified quotes', previousReviews: 'Previous reviews', reviewView: 'View',
+    git: 'Git history', gitHint: 'Snapshots of your project files\' extracted text with real git hashes: the export is a ZIP containing an actual .git repository git itself can read. Linear history on a single branch — no remotes, no push/pull, no branches/merges — and restore does not auto-commit.',
+    gitMessage: 'Commit message (up to 200 characters)', gitCommit: 'Commit snapshot', gitCommitting: 'Committing…',
+    gitNoCommits: 'No commits yet. Upload files in the Files tab, then create the first commit.',
+    gitStatusTitle: 'Working changes', gitHead: 'HEAD', gitNoHead: 'No commits yet — every file is uncommitted.',
+    gitClean: 'No uncommitted changes — the working files match the latest commit.', gitUncommitted: 'Uncommitted changes',
+    gitAdded: 'added', gitModified: 'modified', gitRemoved: 'removed',
+    gitDiffTruncated: 'diff truncated at the documented cap', gitDiffTooLarge: 'diff skipped — file exceeds the line cap', gitDiffTooMany: 'diff skipped — too many modified files',
+    gitCommitsList: 'Commits', gitView: 'View', gitRestore: 'Restore', gitRestoring: 'Restoring…', gitExport: 'Download git repository',
+    gitFiles: 'Commit files', gitSha: 'SHA', gitRestoredNote: 'Working files restored from the commit — no new commit was created automatically.',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -177,6 +195,10 @@ const state = {
   testSuites: [],
   reviewResult: null,
   reviews: [],
+  gitStatus: null,
+  gitMessage: '',
+  commits: [],
+  commitDetail: null,
   messages: [],
   conversationId: null,
   conversations: [],
@@ -264,7 +286,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'tests', 'review', 'git', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -635,6 +657,69 @@ async function tabContentHtml() {
         </div>
       </div>`;
     }
+    case 'git': {
+      const st = state.gitStatus;
+      const det = state.commitDetail;
+      const changeBadge = (c) => c.status === 'added'
+        ? `<span class="badge">${t('gitAdded')}</span>`
+        : c.status === 'removed'
+          ? `<span class="badge" style="color:#e0785f">${t('gitRemoved')}</span>`
+          : `<span class="badge" style="color:#d9a85f">${t('gitModified')}</span>`;
+      const diffNote = (c) => [
+        c.diffTruncated ? `<div class="meta" style="color:var(--text-muted);font-size:.75rem">(${t('gitDiffTruncated')})</div>` : '',
+        c.diffSkipped === 'too-large' ? `<div class="meta" style="color:var(--text-muted);font-size:.75rem">(${t('gitDiffTooLarge')})</div>` : '',
+        c.diffSkipped === 'too-many-files' ? `<div class="meta" style="color:var(--text-muted);font-size:.75rem">(${t('gitDiffTooMany')})</div>` : '',
+      ].join('');
+      await loadGitStatus();
+      await loadCommits();
+      return `
+      <div class="card">
+        <h3>${t('git')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('gitHint')}</div>
+        <div class="chat-input-row" style="margin-bottom:8px">
+          <input class="input" id="git-message" placeholder="${t('gitMessage')}" value="${esc(state.gitMessage)}" />
+          <button class="btn btn-primary" id="git-commit-btn">${t('gitCommit')}</button>
+        </div>
+        <h4>${t('gitStatusTitle')}</h4>
+        ${st.head
+          ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem;margin-bottom:8px">${t('gitHead')}: <span style="direction:ltr;unicode-bidi:embed;font-family:monospace">${esc(st.head.gitSha.slice(0, 10))}</span> — ${esc(st.head.message)}</div>`
+          : `<div class="meta" style="color:var(--text-muted);font-size:.78rem;margin-bottom:8px">${t('gitNoHead')}</div>`}
+        ${st.clean
+          ? `<div class="empty-state">${t('gitClean')}</div>`
+          : `<div class="meta" style="color:var(--text-muted);font-size:.78rem;margin-bottom:8px">${t('gitUncommitted')}: +${st.summary.added} ~${st.summary.modified} -${st.summary.removed}</div>
+          ${st.changes.map((c) => `
+          <div class="file-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div>${changeBadge(c)} <strong>${esc(c.name)}</strong>
+              <span class="meta" style="color:var(--text-muted);font-size:.78rem;direction:ltr">${c.baseSize} → ${c.headSize}</span>
+            </div>
+            ${c.diff ? `<pre style="background:var(--bg-canvas, #10131C);border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;max-height:220px;overflow:auto;font-size:.78rem;margin:0">${esc(c.diff.map((o) => o.op + o.text).join('\n'))}</pre>` : ''}
+            ${diffNote(c)}
+          </div>`).join('')}`}
+        ${det ? `
+        <h4 style="margin-top:16px">${t('gitFiles')} — <span style="direction:ltr;unicode-bidi:embed;font-family:monospace">${esc(det.commit.gitSha.slice(0, 10))}</span></h4>
+        <div class="meta" style="color:var(--text-muted);font-size:.78rem;margin-bottom:8px">${esc(det.commit.message)}</div>
+        ${det.files.map((f) => `
+          <div class="file-row">
+            <div><strong>${esc(f.name)}</strong> <span class="badge">${esc(f.mime || '—')}</span>
+              <span class="meta" style="color:var(--text-muted);font-size:.78rem">${f.size}</span>
+            </div>
+          </div>`).join('')}` : ''}
+        <h4 style="margin-top:16px">${t('gitCommitsList')}</h4>
+        ${state.commits.length === 0 ? `<div class="empty-state">${t('gitNoCommits')}</div>` : state.commits.map((c) => `
+          <div class="file-row">
+            <div><strong>${esc(c.message)}</strong>
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">
+                <span style="direction:ltr;unicode-bidi:embed;font-family:monospace">${esc(c.git_sha.slice(0, 10))}</span> • ${c.files_count} • ${esc(c.created_at.slice(0, 16).replace('T', ' '))}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn btn-sm btn-primary" data-view-commit="${c.id}">${t('gitView')}</button>
+              <button class="btn btn-sm" data-restore-commit="${c.id}">${t('gitRestore')}</button>
+              <a class="btn btn-sm" href="${API.fileUrl(`/api/projects/${state.project.id}/commits/${c.id}/export`)}">${t('gitExport')}</a>
+            </div>
+          </div>`).join('')}
+      </div>`;
+    }
     case 'files': {
       await loadFiles();
       return `
@@ -823,6 +908,10 @@ async function openProject(id) {
   state.messages = [];
   state.conversationId = null;
   state.searchResults = null;
+  state.gitStatus = null;
+  state.commits = [];
+  state.commitDetail = null;
+  state.gitMessage = '';
   await loadConversations();
   render();
 }
@@ -1140,6 +1229,60 @@ async function runReview() {
   }
 }
 
+/* ---------- git snapshot history (Development Studio, tranche 5) ---------- */
+
+async function loadGitStatus() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/git/status`);
+  state.gitStatus = data;
+}
+
+async function loadCommits() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/commits`);
+  state.commits = data.commits || [];
+}
+
+async function createCommit() {
+  const btn = document.getElementById('git-commit-btn');
+  if (!state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('gitCommitting'); }
+  try {
+    await API.post(`/api/projects/${state.project.id}/commits`, { message: state.gitMessage });
+    state.gitMessage = '';
+    state.commitDetail = null;
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('gitCommit'); }
+    render();
+  }
+}
+
+async function viewCommit(id) {
+  try {
+    state.commitDetail = await API.get(`/api/projects/${state.project.id}/commits/${id}`);
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+async function restoreCommit(id) {
+  const btn = document.querySelector(`[data-restore-commit="${id}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = t('gitRestoring'); }
+  try {
+    await API.post(`/api/projects/${state.project.id}/commits/${id}/restore`, {});
+    toast(t('gitRestoredNote'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('gitRestore'); }
+    render();
+  }
+}
+
 async function viewReview(id) {
   try {
     const data = await API.get(`/api/artifacts/${id}`);
@@ -1437,6 +1580,12 @@ function wireApp() {
   const runReviewBtn = document.getElementById('run-review-btn');
   if (runReviewBtn) runReviewBtn.onclick = runReview;
   document.querySelectorAll('[data-view-review]').forEach((b) => { b.onclick = () => viewReview(Number(b.dataset.viewReview)); });
+  const gitCommitBtn = document.getElementById('git-commit-btn');
+  if (gitCommitBtn) gitCommitBtn.onclick = createCommit;
+  const gitMessageEl = document.getElementById('git-message');
+  if (gitMessageEl) gitMessageEl.oninput = () => { state.gitMessage = gitMessageEl.value; };
+  document.querySelectorAll('[data-view-commit]').forEach((b) => { b.onclick = () => viewCommit(Number(b.dataset.viewCommit)); });
+  document.querySelectorAll('[data-restore-commit]').forEach((b) => { b.onclick = () => restoreCommit(Number(b.dataset.restoreCommit)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

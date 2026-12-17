@@ -14,6 +14,10 @@ import { runProjectCode } from '../devstudio/service.js';
 import { analyzeRepository, listProjectAnalyses } from '../devstudio/analysis.js';
 import { generateProjectTests, listProjectTestSuites } from '../devstudio/testgen.js';
 import { reviewProjectCode, listProjectReviews } from '../devstudio/review.js';
+import {
+  commitProjectFiles, listProjectCommits, getProjectCommit, diffProjectCommit,
+  restoreProjectCommit, exportCommitZip, getProjectGitStatus,
+} from '../devstudio/vcs.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -592,6 +596,56 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
     const language = locale?.locale === 'en' ? 'en' : 'ar';
     return reviewProjectCode(db, gateway, user.id, project.id, b, language);
+  });
+
+  // ---------- Development Studio: git snapshot history (Phase 5, tranche 5) ----------
+  // Commits snapshot the project's files (their extracted text) with REAL git
+  // object hashes, so the export endpoint zips a genuine .git repository a
+  // git installation can read. Honest scope: linear history on one branch,
+  // no remotes/push/pull, no branches/merges — and restore replaces the
+  // project's files without auto-committing (it shows as working changes).
+  router.get('/api/projects/:id/commits', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { commits: await listProjectCommits(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/commits', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { message?: unknown };
+    return commitProjectFiles(db, user.id, project.id, b);
+  });
+
+  router.get('/api/projects/:id/commits/:commitId', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return getProjectCommit(db, project.id, Number(ctx.params.commitId));
+  });
+
+  router.get('/api/projects/:id/commits/:commitId/diff', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return diffProjectCommit(db, project.id, Number(ctx.params.commitId));
+  });
+
+  router.get('/api/projects/:id/commits/:commitId/export', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const zip = await exportCommitZip(db, project.id, Number(ctx.params.commitId));
+    sendDownload(ctx, zip, 'application/zip', `nova-git-${Number(ctx.params.commitId)}.zip`);
+  });
+
+  router.post('/api/projects/:id/commits/:commitId/restore', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return restoreProjectCommit(db, user.id, project.id, Number(ctx.params.commitId));
+  });
+
+  router.get('/api/projects/:id/git/status', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return getProjectGitStatus(db, project.id);
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------
