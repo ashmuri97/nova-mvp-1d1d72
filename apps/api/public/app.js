@@ -1031,3 +1031,478 @@ async function runAnalysis() {
   if (!state.project) { toast(t('toastError')); return; }
   if (btn) { btn.disabled = true; btn.textContent = t('runningAnalysis'); }
   try {
+    const data = await API.post(`/api/projects/${state.project.id}/analyze`, { focus });
+    state.analysisResult = { analysis: data.analysis, context: data.context };
+    state.analyses.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runAnalysis'); }
+    render();
+  }
+}
+
+async function viewAnalysis(id) {
+  try {
+    const data = await API.get(`/api/artifacts/${id}`);
+    const content = typeof data.content === 'string' ? data.content : '';
+    const analysis = JSON.parse(content);
+    state.analysisResult = {
+      analysis,
+      context: analysis.files
+        ? { totalFiles: analysis.files.total, includedFiles: analysis.files.included, truncatedFiles: analysis.files.truncated, skippedFiles: analysis.files.skipped }
+        : null,
+    };
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+/* Development Studio (tranche 3): model-driven test generation. Generated
+   cases run in the sandbox server-side; the last report rides state so
+   re-renders keep it, and past suites load from the server. */
+async function loadTestSuites() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/tests`);
+  state.testSuites = data.suites || [];
+}
+
+async function generateTests() {
+  const targetEl = document.getElementById('testgen-target');
+  const btn = document.getElementById('generate-tests-btn');
+  const target = targetEl ? targetEl.value : '';
+  if (!state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('generatingTests'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/tests/generate`, { target: target || undefined });
+    state.testgenResult = { suite: data.suite, context: data.context, execution: data.execution };
+    state.testSuites.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('generateTests'); }
+    render();
+  }
+}
+
+async function viewTestSuite(id) {
+  try {
+    const data = await API.get(`/api/artifacts/${id}`);
+    const content = typeof data.content === 'string' ? data.content : '';
+    const suite = JSON.parse(content);
+    state.testgenResult = {
+      suite,
+      context: suite.files
+        ? { totalFiles: suite.files.total, includedFiles: suite.files.included, truncatedFiles: suite.files.truncated, skippedFiles: suite.files.skipped }
+        : null,
+      execution: suite.cases
+        ? { casesRun: suite.cases.length, casesOk: suite.cases.filter((c) => c.outcome && c.outcome.ok).length, casesFailed: suite.cases.filter((c) => c.outcome && !c.outcome.ok).length }
+        : null,
+    };
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+/* Development Studio (tranche 4): the review agent — a single-pass model
+   review with a perspective mandate. Quotes in findings are verified
+   server-side; unverified citations render flagged, never trusted. */
+async function loadReviews() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/reviews`);
+  state.reviews = data.reviews || [];
+}
+
+async function runReview() {
+  const targetEl = document.getElementById('review-target');
+  const perspectiveEl = document.getElementById('review-perspective');
+  const btn = document.getElementById('run-review-btn');
+  const target = targetEl ? targetEl.value : '';
+  const perspective = perspectiveEl ? perspectiveEl.value : 'general';
+  if (!state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('runningReview'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/review`, {
+      target: target || undefined, perspective,
+    });
+    state.reviewResult = { review: data.review, context: data.context, verification: data.verification };
+    state.reviews.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runReview'); }
+    render();
+  }
+}
+
+async function viewReview(id) {
+  try {
+    const data = await API.get(`/api/artifacts/${id}`);
+    const content = typeof data.content === 'string' ? data.content : '';
+    const review = JSON.parse(content);
+    state.reviewResult = {
+      review,
+      context: review.files
+        ? { totalFiles: review.files.total, includedFiles: review.files.included, truncatedFiles: review.files.truncated, skippedFiles: review.files.skipped }
+        : null,
+      verification: review.findings
+        ? { findingsTotal: review.findings.length, quotesVerified: review.findings.filter((f) => f.quoteVerified).length, quotesUnverified: review.findings.filter((f) => !f.quoteVerified).length }
+        : null,
+    };
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
+async function generateDeck() {
+  const topicEl = document.getElementById('deck-topic');
+  const templateEl = document.getElementById('deck-template');
+  const btn = document.getElementById('generate-deck-btn');
+  const topic = topicEl.value.trim();
+  if (!topic || !state.project) { toast(t('toastError')); return; }
+  btn.disabled = true;
+  btn.textContent = t('generatingDeck');
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/decks`, {
+      templateId: templateEl.value, topic,
+    });
+    state.decks.unshift({
+      id: data.artifact.id,
+      name: data.artifact.name,
+      kind: 'deck',
+      version: data.artifact.version,
+      updated_at: data.artifact.createdAt,
+    });
+    toast(t('toastSaved'));
+    render();
+  } catch (err) {
+    const msg = String(err.message || '');
+    toast(msg.includes('template') || msg.includes('502') ? t('deckFailed') : (msg || t('toastError')));
+    btn.disabled = false;
+    btn.textContent = t('generateDeck');
+  }
+}
+
+function addBrandColorRow() {
+  const wrap = document.getElementById('brand-colors');
+  if (!wrap) return;
+  const html = `
+    <div class="brand-color-row" style="display:grid;grid-template-columns:1fr 140px 44px;gap:8px;margin-bottom:8px">
+      <input class="input" data-color-name placeholder="${t('brandColorName')}" />
+      <input class="input" data-color-hex value="#000000" placeholder="#RRGGBB" />
+      <span class="badge" data-color-swatch style="background:#000000;width:100%;display:inline-block">&nbsp;</span>
+    </div>`;
+  wrap.insertAdjacentHTML('beforeend', html);
+  const rows = wrap.querySelectorAll('.brand-color-row');
+  const hexInput = rows[rows.length - 1].querySelector('[data-color-hex]');
+  hexInput.addEventListener('input', () => {
+    const sw = rows[rows.length - 1].querySelector('[data-color-swatch]');
+    if (/^#[0-9a-fA-F]{6}$/.test(hexInput.value.trim())) sw.style.background = hexInput.value.trim();
+  });
+  hexInput.focus();
+}
+
+function addBrandAssetRow() {
+  const wrap = document.getElementById('brand-assets');
+  if (!wrap) return;
+  wrap.insertAdjacentHTML('beforeend', `
+    <div class="brand-asset-row" style="display:grid;grid-template-columns:1fr 130px 2fr;gap:8px;margin-bottom:8px">
+      <input class="input" data-asset-name placeholder="${t('brandName')}" />
+      <select class="input" data-asset-kind">
+        ${['logo', 'image', 'icon'].map((k) => `<option value="${k}">${t('brandKinds')[k]}</option>`).join('')}
+      </select>
+      <select class="input" data-asset-file>
+        <option value="">— ${t('assetFile')} —</option>
+        ${state.files.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}
+      </select>
+    </div>`);
+}
+
+async function saveBranding() {
+  const btn = document.getElementById('save-branding-btn');
+  const colors = [...document.querySelectorAll('.brand-color-row')].map((row) => ({
+    name: row.querySelector('[data-color-name]').value.trim(),
+    hex: row.querySelector('[data-color-hex]').value.trim(),
+  })).filter((c) => c.hex);
+  const assets = [...document.querySelectorAll('.brand-asset-row')].map((row) => {
+    const a = {
+      name: row.querySelector('[data-asset-name]').value.trim(),
+      kind: row.querySelector('[data-asset-kind]').value,
+    };
+    const fileId = row.querySelector('[data-asset-file]').value;
+    if (fileId) a.fileId = Number(fileId);
+    return a;
+  }).filter((a) => a.name);
+  btn.disabled = true;
+  try {
+    await API.request(`/api/projects/${state.project.id}/branding`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: document.getElementById('brand-name').value.trim(),
+        colors,
+        fonts: document.getElementById('brand-fonts').value.split(',').map((f) => f.trim()).filter(Boolean),
+        tone: document.getElementById('brand-tone').value.trim(),
+        assets,
+      }),
+    });
+    toast(t('toastSaved'));
+    await loadBranding();
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+    btn.disabled = false;
+  }
+}
+
+async function addMemory() {
+  const kind = document.getElementById('memory-kind').value;
+  const key = document.getElementById('memory-key').value.trim();
+  const value = document.getElementById('memory-value').value.trim();
+  if (!key || !value) { toast(t('toastError')); return; }
+  await API.post(`/api/projects/${state.project.id}/memory`, { kind, key, value });
+  toast(t('toastSaved'));
+  render();
+}
+
+async function loadUsage() {
+  const body = document.getElementById('usage-body');
+  const loading = document.getElementById('usage-loading');
+  try {
+    const data = await API.get('/api/usage/summary');
+    if (loading) loading.remove();
+    const totalCalls = data.byProvider.reduce((a, r) => a + r.calls, 0);
+    const totalTokens = data.byProvider.reduce((a, r) => a + (r.tokens_in + r.tokens_out), 0);
+    body.innerHTML = `
+      <div class="stat-cards">
+        <div class="stat-card"><div class="value">${data.credits.toFixed(1)}</div><div class="label">${t('credits')}</div></div>
+        <div class="stat-card"><div class="value">${totalCalls}</div><div class="label">${t('calls')}</div></div>
+        <div class="stat-card"><div class="value">${totalTokens}</div><div class="label">${t('tokens')}</div></div>
+      </div>
+      ${data.byProvider.length === 0 ? '<div class="empty-state">—</div>' : `
+      <table class="data">
+        <thead><tr><th>Provider</th><th>Model</th><th>${t('calls')}</th><th>${t('tokens')}</th><th>${t('costLabel')}</th><th>${t('latencyLabel')}</th></tr></thead>
+        <tbody>${data.byProvider.map((r) => `
+          <tr><td>${esc(r.provider)}</td><td>${esc(r.model)}</td><td>${r.calls}</td>
+          <td>${r.tokens_in + r.tokens_out}</td><td>${Number(r.cost_credits).toFixed(3)}</td><td>${Math.round(r.avg_latency_ms)}ms</td></tr>`).join('')}
+        </tbody>
+      </table>`}`;
+  } catch (err) {
+    if (loading) loading.textContent = err.message;
+  }
+}
+
+/* ---------- render & events ---------- */
+
+function render() {
+  applyLangTheme();
+  const app = document.getElementById('app');
+  if (!API.token) {
+    app.innerHTML = state.authMode === 'register' || state.authMode === 'login'
+      ? authHtml(state.authMode || 'login')
+      : landingHtml();
+    wireCommon();
+    wireLanding();
+    return;
+  }
+  appHtml().then((html) => {
+    app.innerHTML = html;
+    wireCommon();
+    wireApp();
+    if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
+  }).catch((err) => {
+    if (err.message && (err.message.includes('401') || err.message.toLowerCase().includes('authentication'))) {
+      API.token = null;
+      localStorage.removeItem('nova_token');
+      state.user = null;
+      render();
+    } else {
+      toast(err.message || t('toastError'));
+    }
+  });
+}
+
+function wireCommon() {
+  const langBtn = document.getElementById('lang-btn');
+  if (langBtn) langBtn.onclick = () => setLang(state.lang === 'ar' ? 'en' : 'ar');
+  const themeBtn = document.getElementById('theme-btn');
+  if (themeBtn) themeBtn.onclick = () => setTheme(state.theme === 'dark' ? 'light' : 'dark');
+  const logoutBtn = document.getElementById('logout-btn');
+  if (logoutBtn) logoutBtn.onclick = async () => {
+    try { await API.post('/api/auth/logout'); } catch (_) { /* ignore */ }
+    API.token = null;
+    localStorage.removeItem('nova_token');
+    state.user = null;
+    state.project = null;
+    render();
+  };
+}
+
+function wireLanding() {
+  const start = document.getElementById('start-btn');
+  if (start) start.onclick = () => { state.authMode = 'login'; render(); };
+  const authForm = document.getElementById('auth-form');
+  if (authForm) {
+    authForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(authForm);
+      const mode = state.authMode || 'login';
+      const errorEl = document.getElementById('auth-error');
+      errorEl.classList.add('hidden');
+      try {
+        const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+        const body = { email: fd.get('email'), password: fd.get('password') };
+        if (mode === 'register') body.name = fd.get('name');
+        const data = await API.post(path, body);
+        API.token = data.token;
+        localStorage.setItem('nova_token', data.token);
+        state.user = data.user;
+        await loadProjects();
+        state.authMode = null;
+        render();
+      } catch (err) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove('hidden');
+      }
+    };
+  }
+  document.querySelectorAll('.auth-tabs button').forEach((b) => {
+    b.onclick = () => { state.authMode = b.dataset.mode; render(); };
+  });
+}
+
+function wireApp() {
+  document.querySelectorAll('[data-nav]').forEach((b) => {
+    b.onclick = () => { state.nav = b.dataset.nav; state.project = null; render(); };
+  });
+  document.querySelectorAll('[data-project]').forEach((b) => {
+    b.onclick = () => openProject(b.dataset.project);
+  });
+  document.querySelectorAll('[data-tab]').forEach((b) => {
+    b.onclick = () => { state.tab = b.dataset.tab; if (b.dataset.tab !== 'artifacts') state.searchResults = null; render(); };
+  });
+  document.querySelectorAll('[data-conv]').forEach((b) => {
+    b.onclick = () => openConversation(b.dataset.conv);
+  });
+  const newProjectBtns = [document.getElementById('new-project-btn'), document.getElementById('new-project-btn2')];
+  newProjectBtns.forEach((btn) => {
+    if (!btn) return;
+    btn.onclick = async () => {
+      const name = prompt(t('projectName'));
+      if (!name) return;
+      const description = prompt(t('projectDesc')) || '';
+      await API.post('/api/projects', { name, description });
+      await loadProjects();
+      render();
+    };
+  });
+  const sendBtn = document.getElementById('send-btn');
+  if (sendBtn) {
+    sendBtn.onclick = sendMessage;
+    const input = document.getElementById('chat-input');
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    });
+  }
+  const uploadBtn = document.getElementById('upload-btn');
+  if (uploadBtn) uploadBtn.onclick = uploadFile;
+  const generateBtn = document.getElementById('generate-image-btn');
+  if (generateBtn) generateBtn.onclick = generateImage;
+  document.querySelectorAll('[data-edit-image]').forEach((b) => {
+    b.onclick = () => { state.editingImageId = Number(b.dataset.editImage); render(); };
+  });
+  const applyEditBtn = document.getElementById('apply-edit-btn');
+  if (applyEditBtn) applyEditBtn.onclick = () => applyEditImage(Number(applyEditBtn.dataset.applyEdit));
+  const cancelEditBtn = document.getElementById('cancel-edit-btn');
+  if (cancelEditBtn) cancelEditBtn.onclick = () => { state.editingImageId = null; render(); };
+  const generateDeckBtn = document.getElementById('generate-deck-btn');
+  if (generateDeckBtn) generateDeckBtn.onclick = generateDeck;
+  const runCodeBtn = document.getElementById('run-code-btn');
+  if (runCodeBtn) runCodeBtn.onclick = runCode;
+  const codeInputEl = document.getElementById('code-input');
+  if (codeInputEl) codeInputEl.oninput = () => { state.codeInput = codeInputEl.value; };
+  const analyzeBtn = document.getElementById('analyze-btn');
+  if (analyzeBtn) analyzeBtn.onclick = runAnalysis;
+  const analysisFocusEl = document.getElementById('analysis-focus');
+  if (analysisFocusEl) analysisFocusEl.oninput = () => { state.analysisFocus = analysisFocusEl.value; };
+  document.querySelectorAll('[data-view-analysis]').forEach((b) => { b.onclick = () => viewAnalysis(Number(b.dataset.viewAnalysis)); });
+  const generateTestsBtn = document.getElementById('generate-tests-btn');
+  if (generateTestsBtn) generateTestsBtn.onclick = generateTests;
+  document.querySelectorAll('[data-view-suite]').forEach((b) => { b.onclick = () => viewTestSuite(Number(b.dataset.viewSuite)); });
+  const runReviewBtn = document.getElementById('run-review-btn');
+  if (runReviewBtn) runReviewBtn.onclick = runReview;
+  document.querySelectorAll('[data-view-review]').forEach((b) => { b.onclick = () => viewReview(Number(b.dataset.viewReview)); });
+  const deckTemplateSel = document.getElementById('deck-template');
+  if (deckTemplateSel) {
+    deckTemplateSel.onchange = () => {
+      const descEl = document.getElementById('deck-template-desc');
+      const tpl = state.deckTemplates.find((x) => x.id === deckTemplateSel.value);
+      if (descEl && tpl) descEl.textContent = state.lang === 'en' ? tpl.descEn : tpl.descAr;
+    };
+  }
+  const addColorBtn = document.getElementById('add-color-btn');
+  if (addColorBtn) addColorBtn.onclick = addBrandColorRow;
+  const addAssetBtn = document.getElementById('add-asset-btn');
+  if (addAssetBtn) addAssetBtn.onclick = addBrandAssetRow;
+  const saveBrandingBtn = document.getElementById('save-branding-btn');
+  if (saveBrandingBtn) saveBrandingBtn.onclick = saveBranding;
+  const addMemoryBtn = document.getElementById('add-memory-btn');
+  if (addMemoryBtn) addMemoryBtn.onclick = addMemory;
+  const searchBtn = document.getElementById('search-btn');
+  if (searchBtn) {
+    searchBtn.onclick = runSearch;
+    const sInput = document.getElementById('search-input');
+    sInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
+  }
+  document.querySelectorAll('[data-save-artifact]').forEach((b) => {
+    b.onclick = () => saveArtifact(b.dataset.saveArtifact);
+  });
+  document.querySelectorAll('[data-new-version]').forEach((b) => {
+    b.onclick = () => newArtifactVersion(b.dataset.newVersion);
+  });
+  document.querySelectorAll('[data-del-file]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('confirmDelete'))) return;
+      await API.del(`/api/files/${b.dataset.delFile}`);
+      render();
+    };
+  });
+  document.querySelectorAll('[data-del-memory]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('confirmDelete'))) return;
+      await API.del(`/api/projects/${state.project.id}/memory/${b.dataset.delMemory}`);
+      render();
+    };
+  });
+  document.querySelectorAll('[data-del-artifact]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('confirmDelete'))) return;
+      await API.del(`/api/artifacts/${b.dataset.delArtifact}`);
+      render();
+    };
+  });
+  const backBtn = document.getElementById('back-chat-btn');
+  if (backBtn) backBtn.onclick = () => { state.tab = 'chat'; state.conversationId = null; state.messages = []; render(); };
+}
+
+/* ---------- boot ---------- */
+
+(async function boot() {
+  applyLangTheme();
+  if (API.token) {
+    try {
+      state.user = await API.get('/api/me');
+      await loadProjects();
+      await loadModels();
+    } catch (_) {
+      API.token = null;
+      localStorage.removeItem('nova_token');
+    }
+  }
+  render();
+})();
