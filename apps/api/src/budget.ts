@@ -70,7 +70,7 @@ export function setProjectBudget(db: DataStore, projectId: number, budget: numbe
 export function userSpend(db: DataStore, userId: number): number {
   const row = db
     .get<{ spent: number }>('SELECT COALESCE(SUM(cost_credits), 0) AS spent FROM usage_events WHERE user_id = ?', [userId]);
-  return row.spent;
+  return row ? row.spent : 0;
 }
 
 /** Total credits spent inside one project (assistant messages of its conversations). */
@@ -82,7 +82,7 @@ export function projectSpend(db: DataStore, projectId: number): number {
        WHERE c.project_id = ?`,
       [projectId]
     );
-  return row.spent;
+  return row ? row.spent : 0;
 }
 
 /** Current per-scope budget status: the user always, the project when given. */
