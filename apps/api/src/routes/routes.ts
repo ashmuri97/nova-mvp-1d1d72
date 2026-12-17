@@ -75,6 +75,33 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
     return { models: descriptors };
   });
 
+  // Phase 3: provider health checks (probes every registered model in parallel)
+  router.get('/api/models/health', async (ctx) => {
+    withAuth(ctx);
+    const models = await gateway.checkHealth();
+    return { models };
+  });
+
+  // Phase 3: optional chat options — structured output + routing profile
+  const parseChatOptions = (b: { responseFormat?: unknown; profile?: unknown }): { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy' } => {
+    const out: { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy' } = {};
+    if (b.responseFormat !== undefined) {
+      if (b.responseFormat === 'text' || b.responseFormat === 'json') {
+        out.responseFormat = b.responseFormat;
+      } else {
+        throw new HttpError(400, 'responseFormat must be "text" or "json"');
+      }
+    }
+    if (b.profile !== undefined) {
+      if (b.profile === 'quality' || b.profile === 'balanced' || b.profile === 'economy') {
+        out.profile = b.profile;
+      } else {
+        throw new HttpError(400, 'profile must be "quality", "balanced" or "economy"');
+      }
+    }
+    return out;
+  };
+
   // ---------- projects ----------
   router.post('/api/projects', (ctx) => {
     const user = withAuth(ctx);
@@ -223,7 +250,8 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
   router.post('/api/projects/:id/chat', async (ctx) => {
     const user = withAuth(ctx);
     const project = getProject(ctx, user.id);
-    const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[] };
+    const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[]; responseFormat?: unknown; profile?: unknown };
+    const chatOptions = parseChatOptions(b);
     let fileIds = (b.fileIds ?? []).slice(0, 5);
     if (b.fileIds === undefined) {
       const projectFiles = db
@@ -236,14 +264,15 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
       const f = db.prepare('SELECT content_text FROM files WHERE id = ? AND project_id = ?').get(fid, project.id) as { content_text: string } | undefined;
       if (f?.content_text) fileTexts.push(f.content_text);
     }
-    const result = await orchestrator.run(user.id, { goal: b.message ?? '', projectId: project.id, fileTexts }, b.conversationId);
+    const result = await orchestrator.run(user.id, { goal: b.message ?? '', projectId: project.id, fileTexts, ...chatOptions }, b.conversationId);
     return result;
   });
 
   router.post('/api/chat', async (ctx) => {
     const user = withAuth(ctx);
-    const b = ctx.body as { message?: string; conversationId?: number };
-    const result = await orchestrator.run(user.id, { goal: b.message ?? '' }, b.conversationId);
+    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown };
+    const chatOptions = parseChatOptions(b);
+    const result = await orchestrator.run(user.id, { goal: b.message ?? '', ...chatOptions }, b.conversationId);
     return result;
   });
 
@@ -279,7 +308,8 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
         .all(project.id) as Array<{ content_text: string }>;
       fileTexts = projectFiles.map((f) => f.content_text);
     }
-    const b = ctx.body as { message?: string; conversationId?: number };
+    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown };
+    const chatOptions = parseChatOptions(b);
     const goal = (b.message ?? '').trim();
     if (!goal) throw new HttpError(400, 'Message content is required');
 
@@ -295,7 +325,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
     try {
       const result = await orchestrator.runStream(
         user.id,
-        { goal, projectId: project?.id ?? undefined, fileTexts },
+        { goal, projectId: project?.id ?? undefined, fileTexts, ...chatOptions },
         b.conversationId,
         (delta) => send('delta', { text: delta })
       );
