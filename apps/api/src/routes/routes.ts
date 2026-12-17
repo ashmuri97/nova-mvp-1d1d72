@@ -11,6 +11,7 @@ import {
 import { searchProjectKnowledge } from '../search/search.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng, editProjectImage } from '../creative/images.js';
 import { runProjectCode } from '../devstudio/service.js';
+import { analyzeRepository, listProjectAnalyses } from '../devstudio/analysis.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -525,6 +526,27 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const project = await getProject(ctx, user.id);
     const b = ctx.body as { code?: unknown; timeoutMs?: unknown };
     return runProjectCode(db, user.id, project.id, b);
+  });
+
+  // ---------- Development Studio: repository analysis (Phase 5, tranche 2) ----------
+  // Model-driven analysis of the project's uploaded files: a capped snapshot
+  // goes to the chat gateway as a strict JSON prompt, the answer is validated
+  // structurally and stored as an "analysis" artifact. Honest scope: the
+  // analysis sees only the extracted text within the documented caps, and an
+  // unconfigured deployment fails with a clear 502 instead of fabricating one.
+  router.get('/api/projects/:id/analyses', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { analyses: await listProjectAnalyses(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/analyze', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { focus?: unknown };
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return analyzeRepository(db, gateway, user.id, project.id, b, language);
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------

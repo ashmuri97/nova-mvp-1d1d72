@@ -409,3 +409,41 @@ Runs are transient: nothing is stored as an artifact. The run is accounted as a 
 A failing snippet is still a `200` HTTP call — the failure travels honestly in the body: `"ok": false`, `result: null` and `error: { kind, message }` (`SyntaxError` for compile failures, the thrown error's name for runtime throws, `TimeoutError` when the wall clock ran out). `result` is the JSON-serialized completion value (`null` when the script produced none, `[unserializable]` for circular values, truncated and marked when oversized). Errors: `400` (missing/oversized code, invalid `timeoutMs`), `404` (project not found or not owned), `401` (no session).
 
 Honest limitations, stated rather than hidden: node:vm is officially documented as **not a security mechanism** — this design is defense-in-depth against accidents (null-prototype sandbox, context-local intrinsics, no host globals, timeout, output caps), but a sandbox that must resist a hostile, determined adversary needs OS-level isolation (containers/seccomp), which is future work; execution is synchronous only (no timers or event loop in the context, top-level `await` is a syntax error — async code is not claimed); no `stdin`, no `argv`, no environment variables, no file system; runs are transient and not stored as artifacts; the snippet's output caps (64 KB logs, 64 KB result) are enforced with explicit truncation markers.
+
+## Development Studio: repository analysis — Phase 5 (tranche 2)
+
+Analyze the files uploaded to a project with the configured chat model. The "repository" is honest about what it is: the extracted text of the project's uploaded files, nothing else. The service builds a capped snapshot (≤ 40 files, ≤ 6 000 chars per file, ≤ 60 000 chars overall — `ANALYSIS_LIMITS` in `src/devstudio/analysis.ts`), sends it as a strict JSON-outline prompt in the user's language (an optional `focus` question steers the analysis), validates the model's answer structurally, and stores it as a project artifact of kind `analysis` (JSON content + an `artifact_versions` row). The completion is accounted as a `usage_events` row (`repository_analysis`) plus a `repo.analyze` audit row; the report carries the budget status like every paid operation.
+
+### POST /api/projects/:id/analyze
+
+```json
+{ "focus": "ركّز على الأمان وقابلية الاختبار" }
+```
+
+`focus` is optional (string ≤ 1000 characters). Response:
+
+```json
+{
+  "artifact": { "id": 12, "name": "مستودع صغير…", "kind": "analysis", "version": 1, "createdAt": "2026-12-17T10:00:00.000Z" },
+  "analysis": {
+    "summary": "…", "languages": ["TypeScript"], "stack": ["Node.js"],
+    "findings": [ { "severity": "warning", "area": "الأمان", "description": "…", "suggestion": "…" } ],
+    "suggestions": ["…"], "focus": "ركّز على الأمان وقابلية الاختبار",
+    "files": { "total": 3, "included": 3, "truncated": 1, "skipped": 0 },
+    "createdAt": "2026-12-17T10:00:00.000Z"
+  },
+  "context": { "totalFiles": 3, "includedFiles": 3, "truncatedFiles": 1, "skippedFiles": 0 },
+  "completion": { "provider": "…", "model": "…", "tokensIn": 80, "tokensOut": 300, "costCredits": 0.07, "latencyMs": 900 },
+  "budget": { "scopes": { "…": "…" }, "warnings": [] }
+}
+```
+
+Validation policy (mirrors the deck validator): a non-object answer or a missing `summary` fails with a clear `502` and **nothing is stored**; everything else is normalized to the documented caps — over-length text trimmed (`summary` ≤ 600, `description` ≤ 800, `suggestion` ≤ 600, `area` ≤ 60), lists capped (≤ 8 languages, ≤ 10 stack items, ≤ 12 findings, ≤ 8 suggestions), unknown severities degrade to `info`, and findings without a description are dropped rather than invented.
+
+### GET /api/projects/:id/analyses
+
+Lists the project's stored analyses without their JSON content (newest first).
+
+Errors for both routes: `400` (empty repository — "no files to analyze" — or an oversized `focus`), `401` (no session), `404` (project not found or not owned), `502` (the model's answer did not validate).
+
+Honest limitations, stated rather than hidden: analysis needs a capable external provider — the local economy engine's JSON envelope cannot fill the outline, so an unconfigured deployment answers a clear `502` instead of fabricating an analysis (the same no-fallback policy as decks); the model sees only the capped snapshot — files beyond the count or size budget are skipped and long files are truncated, and those counts ride both the report and the stored artifact, never hidden; files are analyzed through their extracted text only, so binary formats lose fidelity at the extraction step; the structural validation checks the shape of the answer, not the technical accuracy of the findings — the analysis is advisory prose from a model, and it is stored as an artifact the user can read, version and delete like any other.

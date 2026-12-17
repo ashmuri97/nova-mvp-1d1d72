@@ -67,6 +67,11 @@ const I18N = {
     code: 'الكود', codeHint: 'نفّذ مقطع جافاسكربت في سياق معزول بلا وصول للنظام أو الشبكة أو الملفات — تنفيذ متزامن فقط، والجولات غير مخزَّنة.', codePlaceholder: '// اكتب الكود هنا…\nconst sum = [1, 2, 3].reduce((a, b) => a + b, 0);\nconsole.log("المجموع:", sum);\nsum * 10',
     runCode: 'تشغيل', runningCode: 'جارٍ التشغيل…', codeOutput: 'المخرجات', codeResult: 'النتيجة', codeError: 'خطأ',
     codeDuration: 'زمن التنفيذ', codeTruncated: 'مخرجات مقتطعة (تجاوزت الحد)', noCodeRun: 'لا توجد نتيجة بعد. اكتب مقطعاً وشغّله.',
+    analysis: 'تحليل المستودع', analysisHint: 'تحليل نموذجي لملفات المشروع المرفوعة: ملخص ولغات وملاحظات واقتراحات — اللقطة محدودة بحدود معلنة (عدد الملفات وحجم النص)، والملفات الطويلة تُقتطع بوضوح.', analysisFocus: 'تركيز التحليل (اختياري)',
+    analysisPlaceholder: 'مثال: ركّز على الأمان وأخطاء المعالجة', runAnalysis: 'تحليل الآن', runningAnalysis: 'جارٍ التحليل…', noAnalysisYet: 'لا يوجد تحليل بعد. ارفع ملفات المشروع في تبويب «الملفات» ثم شغّل التحليل.',
+    analysisSummary: 'الملخص', analysisLanguages: 'اللغات', analysisStack: 'التقنيات', analysisFindings: 'الملاحظات', analysisSuggestions: 'الاقتراحات',
+    severityInfo: 'ملاحظة', severityWarning: 'تحذير', severityCritical: 'حرج', analysisNoFindings: 'لا ملاحظات',
+    analysisContext: 'سياق التحليل', analysisIncluded: 'ملفات مضمّنة', analysisTruncated: 'ملفات مقتطعة', analysisSkipped: 'ملفات متخطاة', previousAnalyses: 'التحليلات السابقة', analysisView: 'عرض',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -116,6 +121,11 @@ const I18N = {
     code: 'Code', codeHint: 'Run a JavaScript snippet in an isolated context with no system, network or file access — synchronous execution only; runs are not stored.', codePlaceholder: '// Write code here…\nconst sum = [1, 2, 3].reduce((a, b) => a + b, 0);\nconsole.log("sum:", sum);\nsum * 10',
     runCode: 'Run', runningCode: 'Running…', codeOutput: 'Output', codeResult: 'Result', codeError: 'Error',
     codeDuration: 'Duration', codeTruncated: 'Output truncated (exceeded the cap)', noCodeRun: 'No result yet. Write a snippet and run it.',
+    analysis: 'Repository analysis', analysisHint: 'Model-driven analysis of the project\u2019s uploaded files: summary, languages, findings and suggestions — the snapshot is capped by documented limits (file count and text size), long files are explicitly truncated.', analysisFocus: 'Analysis focus (optional)',
+    analysisPlaceholder: 'e.g. focus on security and input handling', runAnalysis: 'Analyze', runningAnalysis: 'Analyzing…', noAnalysisYet: 'No analysis yet. Upload project files in the Files tab, then run the analysis.',
+    analysisSummary: 'Summary', analysisLanguages: 'Languages', analysisStack: 'Stack', analysisFindings: 'Findings', analysisSuggestions: 'Suggestions',
+    severityInfo: 'info', severityWarning: 'warning', severityCritical: 'critical', analysisNoFindings: 'No findings',
+    analysisContext: 'Analysis context', analysisIncluded: 'files included', analysisTruncated: 'files truncated', analysisSkipped: 'files skipped', previousAnalyses: 'Previous analyses', analysisView: 'View',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -134,6 +144,9 @@ const state = {
   deckTemplates: [],
   codeRun: null,
   codeInput: '',
+  analysisResult: null,
+  analysisFocus: '',
+  analyses: [],
   messages: [],
   conversationId: null,
   conversations: [],
@@ -221,7 +234,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'code', 'analysis', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -430,6 +443,54 @@ async function tabContentHtml() {
           <h4>${run.error ? t('codeError') : t('codeResult')}</h4>
           ${run.error ? `<pre style="color:#e0785f;border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;font-size:.8rem">${esc(run.error.kind + ': ' + run.error.message)}</pre>` : `<pre style="border:1px solid var(--border, #2a2f3d);border-radius:6px;padding:10px;direction:ltr;text-align:left;white-space:pre-wrap;font-size:.8rem">${esc(run.result === null ? 'undefined' : run.result)}</pre>`}
           <div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('codeDuration')}: ${run.durationMs}ms</div>`}
+        </div>
+      </div>`;
+    }
+    case 'analysis': {
+      const rep = state.analysisResult;
+      const a = rep ? rep.analysis : null;
+      const sevLabel = (s) => s === 'critical' ? t('severityCritical') : s === 'warning' ? t('severityWarning') : t('severityInfo');
+      await loadAnalyses();
+      return `
+      <div class="card">
+        <h3>${t('analysis')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('analysisHint')}</div>
+        <textarea class="input" id="analysis-focus" rows="2" placeholder="${esc(t('analysisPlaceholder'))}">${esc(state.analysisFocus || '')}</textarea>
+        <div class="chat-input-row" style="margin-top:8px">
+          <button class="btn btn-primary" id="analyze-btn">${t('runAnalysis')}</button>
+        </div>
+        <div id="analysis-result" style="margin-top:12px">
+          ${!a ? `<div class="empty-state">${t('noAnalysisYet')}</div>` : `
+          <h4>${t('analysisSummary')}</h4>
+          <p>${esc(a.summary)}</p>
+          ${a.languages && a.languages.length ? `<h4>${t('analysisLanguages')}</h4><div>${a.languages.map((l) => `<span class="badge">${esc(l)}</span>`).join(' ')}</div>` : ''}
+          ${a.stack && a.stack.length ? `<h4>${t('analysisStack')}</h4><div>${a.stack.map((s) => `<span class="badge">${esc(s)}</span>`).join(' ')}</div>` : ''}
+          <h4>${t('analysisFindings')}</h4>
+          <div id="analysis-findings">
+            ${(a.findings || []).length ? a.findings.map((f) => `
+            <div class="file-row">
+              <div>
+                <span class="badge">${sevLabel(f.severity)}</span> <strong>${esc(f.area || '—')}</strong>
+                <div>${esc(f.description)}</div>
+                ${f.suggestion ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">→ ${esc(f.suggestion)}</div>` : ''}
+              </div>
+            </div>`).join('') : `<div class="empty-state">${t('analysisNoFindings')}</div>`}
+          </div>
+          ${a.suggestions && a.suggestions.length ? `
+          <h4>${t('analysisSuggestions')}</h4>
+          <ul>${a.suggestions.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+          ${rep.context ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('analysisContext')}: ${rep.context.includedFiles}/${rep.context.totalFiles} ${t('analysisIncluded')} • ${rep.context.truncatedFiles} ${t('analysisTruncated')} • ${rep.context.skippedFiles} ${t('analysisSkipped')}</div>` : ''}
+        `}
+        </div>
+        <h4 style="margin-top:16px">${t('previousAnalyses')}</h4>
+        <div id="analyses-list">
+          ${state.analyses.length === 0 ? `<div class="empty-state">—</div>` : state.analyses.map((x) => `
+          <div class="file-row">
+            <div><strong>${esc(x.name)}</strong>
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(x.updated_at.slice(0, 16).replace('T', ' '))}</div>
+            </div>
+            <button class="btn btn-sm btn-primary" data-view-analysis="${x.id}">${t('analysisView')}</button>
+          </div>`).join('')}
         </div>
       </div>`;
     }
@@ -812,6 +873,52 @@ async function runCode() {
   }
 }
 
+/* Development Studio (tranche 2): model-driven analysis of the project's
+   uploaded files. The last report and the focus box live in state so
+   re-renders don't lose work; past analyses load from the server. */
+async function loadAnalyses() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/analyses`);
+  state.analyses = data.analyses || [];
+}
+
+async function runAnalysis() {
+  const focusEl = document.getElementById('analysis-focus');
+  const btn = document.getElementById('analyze-btn');
+  const focus = focusEl ? focusEl.value.trim() : '';
+  if (focusEl) state.analysisFocus = focusEl.value;
+  if (!state.project) { toast(t('toastError')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('runningAnalysis'); }
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/analyze`, { focus });
+    state.analysisResult = { analysis: data.analysis, context: data.context };
+    state.analyses.unshift({ id: data.artifact.id, name: data.artifact.name, version: 1, created_at: data.artifact.createdAt, updated_at: data.artifact.createdAt });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('runAnalysis'); }
+    render();
+  }
+}
+
+async function viewAnalysis(id) {
+  try {
+    const data = await API.get(`/api/artifacts/${id}`);
+    const content = typeof data.content === 'string' ? data.content : '';
+    const analysis = JSON.parse(content);
+    state.analysisResult = {
+      analysis,
+      context: analysis.files
+        ? { totalFiles: analysis.files.total, includedFiles: analysis.files.included, truncatedFiles: analysis.files.truncated, skippedFiles: analysis.files.skipped }
+        : null,
+    };
+    render();
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  }
+}
+
 async function generateDeck() {
   const topicEl = document.getElementById('deck-topic');
   const templateEl = document.getElementById('deck-template');
@@ -1078,6 +1185,11 @@ function wireApp() {
   if (runCodeBtn) runCodeBtn.onclick = runCode;
   const codeInputEl = document.getElementById('code-input');
   if (codeInputEl) codeInputEl.oninput = () => { state.codeInput = codeInputEl.value; };
+  const analyzeBtn = document.getElementById('analyze-btn');
+  if (analyzeBtn) analyzeBtn.onclick = runAnalysis;
+  const analysisFocusEl = document.getElementById('analysis-focus');
+  if (analysisFocusEl) analysisFocusEl.oninput = () => { state.analysisFocus = analysisFocusEl.value; };
+  document.querySelectorAll('[data-view-analysis]').forEach((b) => { b.onclick = () => viewAnalysis(Number(b.dataset.viewAnalysis)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

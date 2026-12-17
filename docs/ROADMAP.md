@@ -78,9 +78,13 @@ Known Phase-2 limitations (honest):
 
 - ✅ Code workspace with sandboxed execution — `src/devstudio/sandbox.ts` runs a user-submitted JavaScript snippet in a fresh V8 context (`node:vm`) with hard caps: script ≤ 64 000 chars, wall clock ≤ 5000 ms (default 2000, request-tunable), console capture and serialized result each ≤ 64 KB with explicit truncation markers. The context is nearly empty by construction — a null-prototype sandbox object carrying only a capturing `console`, plus node:vm's own context-local intrinsics — so `process`, `require`, `fetch`, timers, files and network are absent, and the classic constructor-chain escape fails because the context's `Function` cannot see host objects (covered by dedicated tests). `src/devstudio/service.ts` validates the input, records a `usage_events` row (`code_execution`, provider `nova-local`, model `sandbox-vm`, cost 0 — local execution is free and reported as such) and a `code.run` audit row, and stores nothing as an artifact: runs are transient. Route: `POST /api/projects/:id/code/run` (a failing snippet is a 200 with `ok: false` and a structured error — syntax, runtime and timeout kinds); the web client gained a code tab (monospace editor, run button, logs/result/error panel with duration). Honest limitations: node:vm is officially **not a security mechanism** — this is defense-in-depth against accidents, and OS-level isolation (containers/seccomp) is explicitly future work; synchronous execution only (no timers or event loop in the context, top-level `await` is a syntax error — async is not claimed); no stdin/argv/env/file system; runs are not stored.
 
+## Done — Phase 5 (Development Studio, tranche 2)
+
+- ✅ Repository analysis (model-driven) — `src/devstudio/analysis.ts` analyzes the files uploaded to a project: `buildRepositorySnapshot()` caps what the model sees (≤ 40 files, ≤ 6 000 chars per file, ≤ 60 000 chars overall) and reports included/truncated/skipped counts honestly, `buildAnalysisPrompt()` produces a strict JSON-outline prompt in the request's language (optional `focus` question ≤ 1 000 chars), and `validateAnalysisDocument()` checks the answer structurally — a non-object answer or a missing summary fails with a clear 502 and nothing is stored (the deck/image no-fallback policy), while over-length text is trimmed, lists capped (≤ 8 languages, ≤ 10 stack, ≤ 12 findings, ≤ 8 suggestions), unknown severities degrade to `info`, and findings without a description are dropped rather than invented. A valid analysis is stored as an artifact of kind `analysis` (JSON content + `artifact_versions` row), accounted as `repository_analysis` in `usage_events` plus a `repo.analyze` audit row, with the budget status riding the report. Routes: `POST /api/projects/:id/analyze`, `GET /api/projects/:id/analyses`; the web client gained an analysis tab (focus box, run, summary/languages/stack/findings/suggestions panel, previous analyses with view). Honest limitations: the "repository" is the extracted text of the project's uploaded files (binary formats lose fidelity at extraction, and the model sees only the capped snapshot — the counts ride the stored artifact so a capped analysis never presents itself as complete); the analysis needs a capable external provider (the local economy engine's envelope cannot fill the outline — an unconfigured deployment answers a clear 502 instead of fabricating one); and the validation checks the shape of the answer, not the technical accuracy of the findings — the analysis is advisory prose from a model.
+
 ## Next
 
-(nothing blocked — remaining Development Studio items: repository analysis, test generation, review agent, git integration, then Phase 6)
+(nothing blocked — remaining Development Studio items: test generation, review agent, git integration, then Phase 6)
 
 ## Phase 4 — Creative Studio
 
@@ -91,8 +95,9 @@ Known Phase-2 limitations (honest):
 ## Phase 5 — Development Studio
 
 - ✅ Code workspace with sandboxed execution (tranche 1 above; node:vm-based isolation — containers not built, honestly)
+- ✅ Repository analysis, model-driven over a capped, honestly-counted snapshot (tranche 2 above)
+- Test generation, review agent
 - Git integration
-- Repository analysis, test generation, review agent
 
 ## Phase 6 — Agents & Automation
 
