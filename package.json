@@ -1,0 +1,21 @@
+{
+  "name": "nova-ai-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "NOVA AI STUDIO — unified AI workspace: from idea to completed work",
+  "workspaces": [
+    "apps/api"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace apps/api",
+    "start": "npm run start --workspace apps/api",
+    "dev": "npm run dev --workspace apps/api",
+    "test": "npm run test --workspace apps/api",
+    "typecheck": "npm run typecheck --workspace apps/api"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "license": "MIT"
+}

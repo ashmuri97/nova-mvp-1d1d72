@@ -1,0 +1,59 @@
+# NOVA AI STUDIO — Architecture
+
+Version 0.1 (Phase-1 foundation). References the master directive's principle: *start as a modular monolith; split into services only when evidence demands it.*
+
+## System shape
+
+```
+┌────────────────────────────────────────────────────┐
+│  Web client (apps/api/public) — vanilla JS SPA     │
+│  Arabic-first RTL, dark/light, NOVA design tokens  │
+└──────────────────────┬─────────────────────────────┘
+                       │ REST (JSON, Bearer sessions)
+┌──────────────────────▼─────────────────────────────┐
+│  HTTP layer (src/router.ts, src/server.ts)         │
+│  minimal router · security headers · static files  │
+├────────────────────────────────────────────────────┤
+│  Routes (src/routes/routes.ts)                     │
+│  auth · projects · memory · files · chat · usage   │
+├────────────────────────────────────────────────────┤
+│  Orchestrator (src/orchestrator/)                  │
+│  understand → plan → execute → validate → deliver  │
+├────────────────────────────────────────────────────┤
+│  Model Gateway (src/gateway/)                      │
+│  registry · routing policy · adapters · fallback   │
+│  ├─ OpenAI-compatible adapter (env-configured)     │
+│  └─ NOVA Local Economy Engine (always available)   │
+├────────────────────────────────────────────────────┤
+│  Data layer (src/db.ts — node:sqlite, WAL)         │
+│  users · sessions · projects · conversations       │
+│  messages · project_memory · files · artifacts     │
+│  usage_events · audit_log                          │
+└────────────────────────────────────────────────────┘
+```
+
+## Request flow (chat)
+
+1. `POST /api/projects/:id/chat` — authenticate via session token, verify project ownership.
+2. **Understand** — detect language (Arabic/Latin ratio), classify task kind (ar/en keyword maps), estimate complexity.
+3. **Assemble context** — last 20 project-memory entries + texts of the project's files (explicit `fileIds` or the 5 newest with extracted text), capped at 24 000 chars.
+4. **Plan** — explicit ordered steps (deep tasks get an extra decomposition step); returned to the client for transparency.
+5. **Execute** — gateway routes to the ranked model chain (quality·0.55 + speed·0.25 − cost penalty; local engine always last); first successful completion wins.
+6. **Validate** — non-empty, length, Arabic-language consistency, local-engine warning.
+7. **Deliver** — persist user + assistant messages, usage event, deduct credits, return plan + completion + validation report.
+
+## Key decisions (ADR summaries)
+
+- **ADR-001 Modular monolith, zero runtime dependencies.** Node 22 built-ins cover HTTP, SQLite and crypto. No supply-chain surface, guaranteed reproducible installs. Extract services later if load demands.
+- **ADR-002 node:sqlite over an external DB server.** For the MVP core and self-hosting simplicity. Schema is plain SQL with FKs and indexes; migration to PostgreSQL is a data-layer swap (documented in ROADMAP).
+- **ADR-003 Local Economy Engine as permanent fallback.** Routing always ends with the deterministic local engine, so a dead/expensive provider never makes the platform unusable — a non-negotiable principle of the directive.
+- **ADR-004 Memory is structured rows, not a text blob.** Typed entries (`decision|requirement|preference|fact|issue`) with upsert semantics, user-editable and deletable — satisfying the "viewable, editable, deletable" memory requirement.
+- **ADR-005 Sessions in the database, not JWTs.** Server-side revocation (logout), expiry cleanup, no secret rotation problem in this phase.
+
+## Data model
+
+See `src/db.ts` (schema is the source of truth). Ownership: every project/memory/file/conversation row carries `user_id` (or resolves to it through `project_id`) and every query filters/validates ownership before returning data.
+
+## Design system tokens
+
+`#10131C` Deep Intelligence (dark canvas) · `#6F63F6` Nova Violet (primary) · `#181E2B` Studio Layer (surfaces) · `#F5F7FA` Light Canvas — defined as CSS variables in `apps/api/public/styles.css` with dark/light switching and RTL/LTR direction switching.

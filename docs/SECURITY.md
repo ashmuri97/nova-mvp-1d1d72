@@ -1,0 +1,34 @@
+# NOVA AI STUDIO — Security (Phase 1)
+
+## Implemented controls
+
+| Control | Implementation |
+| --- | --- |
+| Password storage | scrypt (64-byte key, random 16-byte salt per user) |
+| Sessions | 256-bit random tokens, DB-stored, 7-day expiry, cleaned on login |
+| Auth on every private route | central `withAuth` + `requireAuth`; 401 otherwise |
+| Object-level authorization | every project/memory/file/conversation query validates `user_id` ownership |
+| Input validation | JSON body parsing with hard errors, email regex, password length, memory-kind whitelist, status whitelist |
+| Payload limits | 10 MB JSON body cap → 413; 8 MB file cap → 413 |
+| SQL injection | parameterized statements only (prepared statements throughout) |
+| XSS | all client rendering escapes via `esc()`; `X-Content-Type-Options: nosniff` |
+| Clickjacking | `X-Frame-Options: DENY` |
+| Path traversal | static handler normalizes and constrains to the public dir; unknown paths fall back to `index.html`; covered by a test |
+| Reconnaissance surface | no stack traces to clients; 500s are generic, details server-side only |
+| Audit trail | `audit_log` rows for registration and destructive actions |
+| Cost abuse | credits balance checked before paid operations; per-call usage records |
+
+## AI-specific controls
+
+- Imported file content is injected as **context**, never as instructions to the platform itself.
+- The local engine never fabricates answers from absent context — it reports missing context honestly (covered by a test).
+- Model routing is bounded: fixed candidate chain, no uncontrolled loops; external calls have a 60 s timeout.
+- Every completion is validated before delivery; warnings (e.g. local-engine usage, language mismatch) are surfaced to the user.
+
+## Not yet implemented (planned)
+
+MFA, RBAC beyond the user/role column, rate limiting, CSRF (Bearer-token API mitigates for now; required before cookie auth), malware scanning of uploads, encryption-at-rest configuration, backup/restore automation, dependency scanning in CI beyond npm audit. See ROADMAP Phase "Quality & Security".
+
+## Reporting
+
+Please open a GitHub issue for anything you find. Do not include secrets in issues.
