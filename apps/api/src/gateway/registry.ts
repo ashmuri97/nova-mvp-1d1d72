@@ -1,7 +1,7 @@
-import { CompletionRequest, CompletionResult, HealthStatus, ModelDescriptor, ModelInfo, RoutingProfile, TaskKind } from './types.js';
+import { CompletionRequest, CompletionResult, HealthStatus, MmeCandidate, MmeEvaluation, ModelDescriptor, ModelInfo, RoutingProfile, TaskKind } from './types.js';
 import { createLocalModel } from './local-engine.js';
 import { createOpenAiCompatibleModel } from './openai-adapter.js';
-import { makeDescriptor, PROFILE_WEIGHTS } from './util.js';
+import { makeDescriptor, PROFILE_WEIGHTS, scoreCompletion } from './util.js';
 import { Language } from '../language.js';
 import { StreamCallback, isStreamingCapable } from './streaming.js';
 
@@ -174,6 +174,79 @@ export class ModelGateway {
             },
       }))
     );
+  }
+
+  /**
+   * Multi-Model Evaluation (Phase 3, tranche 2): run the top-N ranked
+   * external models in parallel, score each successful response with the
+   * deterministic heuristic scorer, and return the best one.
+   *
+   * The local engine is never an MME candidate (it is the fallback, not a
+   * competitor). Candidates are tried once, without per-candidate retries:
+   * a candidate that fails is recorded in `evaluation.failed`. When every
+   * candidate fails — or no external model is registered at all — the call
+   * degrades to complete(), which applies the usual retries, the ranked
+   * fallback chain and the guaranteed local engine at the end.
+   */
+  async completeEvaluated(
+    req: CompletionRequest,
+    opts: RouteOptions = {},
+    options: { topN?: number } = {}
+  ): Promise<{ result: CompletionResult; evaluation: MmeEvaluation }> {
+    const topN = Math.max(2, options.topN ?? 3);
+    const candidates = this.route(req.taskKind, req.language, opts)
+      .filter((m) => m.id !== 'nova-local-economy-1')
+      .slice(0, topN);
+
+    const evaluation: MmeEvaluation = { candidates: [], failed: [], chosen: '', reason: '' };
+
+    if (candidates.length === 0) {
+      const result = await this.complete(req, opts);
+      evaluation.chosen = result.model;
+      evaluation.reason = 'no external candidates; used the standard fallback chain';
+      return { result, evaluation };
+    }
+
+    const settled = await Promise.allSettled(candidates.map((m) => m.complete(req)));
+    const scored: Array<{ candidate: MmeCandidate; result: CompletionResult }> = [];
+    settled.forEach((s, i) => {
+      const model = candidates[i];
+      if (s.status === 'fulfilled') {
+        scored.push({
+          candidate: {
+            model: model.id,
+            provider: model.id.split('@')[0],
+            score: scoreCompletion(s.value, req),
+            costCredits: s.value.costCredits,
+            latencyMs: s.value.latencyMs,
+          },
+          result: s.value,
+        });
+      } else {
+        evaluation.failed.push({
+          model: model.id,
+          reason: s.reason instanceof Error ? s.reason.message : String(s.reason),
+        });
+      }
+    });
+
+    if (scored.length === 0) {
+      const result = await this.complete(req, opts);
+      evaluation.chosen = result.model;
+      evaluation.reason = 'all evaluated candidates failed; used the standard fallback chain';
+      return { result, evaluation };
+    }
+
+    // Highest heuristic score wins; ties keep the higher-ranked candidate.
+    let bestIdx = 0;
+    scored.forEach((s, i) => {
+      if (s.candidate.score > scored[bestIdx].candidate.score) bestIdx = i;
+    });
+    const best = scored[bestIdx];
+    evaluation.candidates = scored.map((s) => s.candidate);
+    evaluation.chosen = best.candidate.model;
+    evaluation.reason = `highest heuristic score (${best.candidate.score}) among ${scored.length} evaluated candidate(s)`;
+    return { result: best.result, evaluation };
   }
 }
 

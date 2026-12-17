@@ -36,6 +36,50 @@ export const PROFILE_WEIGHTS: Record<RoutingProfile, { quality: number; speed: n
 };
 
 /**
+ * Deterministic heuristic score for Multi-Model Evaluation (Phase 3, tranche 2).
+ *
+ * This is NOT a model-based judge: it measures observable, checkable signals
+ * so the score is reproducible and cheap. Range is roughly -4..9:
+ * - language match (0 or +2): the answer must be written in the requested language
+ * - length adequacy (-1..+2): too-short answers are penalized, substantial ones rewarded
+ * - structure (0..+2): headings / list markers indicate organized output
+ * - JSON validity (-3 or +3): only when responseFormat === 'json'
+ */
+export function scoreCompletion(result: CompletionResult, req: CompletionRequest): number {
+  let score = 0;
+  const text = result.text ?? '';
+
+  // Language match
+  if (req.language === 'ar') {
+    const arabic = (text.match(/[\u0600-\u06FF]/g) || []).length;
+    if (text.length > 0 && arabic / text.length > 0.15) score += 2;
+  } else if (req.language === 'en') {
+    const latin = (text.match(/[A-Za-z]/g) || []).length;
+    if (text.length > 0 && latin / text.length > 0.3) score += 2;
+  } else {
+    if (text.trim().length > 0) score += 2;
+  }
+
+  // Length adequacy
+  const chars = text.trim().length;
+  if (chars >= 200) score += 2;
+  else if (chars >= 60) score += 1;
+  else score -= 1;
+
+  // Structure: Markdown headings, bullets or numbered items
+  const structural = (text.match(/(^|\n)\s*(?:[-*#]|\d+[.)])\s/g) || []).length;
+  if (structural >= 3) score += 2;
+  else if (structural >= 1) score += 1;
+
+  // Structured output when requested
+  if (req.responseFormat === 'json') {
+    score += extractJson(text) === undefined ? -3 : 3;
+  }
+
+  return score;
+}
+
+/**
  * Extract the first JSON value from a model response: understands fenced
  * ```json blocks, raw objects/arrays (possibly surrounded by prose), and
  * returns undefined when nothing parseable is found.

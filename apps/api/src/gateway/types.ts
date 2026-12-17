@@ -94,3 +94,21 @@ export interface ModelDescriptor {
   languages: Language[];
   enabled: boolean;
 }
+
+/** One scored candidate of a multi-model evaluation (Phase 3, tranche 2). */
+export interface MmeCandidate {
+  model: string;
+  provider: string;
+  /** Deterministic heuristic score, higher is better. */
+  score: number;
+  costCredits: number;
+  latencyMs: number;
+}
+
+/** Outcome of a multi-model evaluation run. */
+export interface MmeEvaluation {
+  candidates: MmeCandidate[];
+  failed: Array<{ model: string; reason: string }>;
+  chosen: string;
+  reason: string;
+}
