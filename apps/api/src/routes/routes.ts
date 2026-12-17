@@ -98,9 +98,9 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
     return { models };
   });
 
-  // Phase 3: optional chat options — structured output, routing profile, MME
-  const parseChatOptions = (b: { responseFormat?: unknown; profile?: unknown; mme?: unknown }): { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy'; mme?: boolean } => {
-    const out: { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy'; mme?: boolean } = {};
+  // Phase 3: optional chat options — structured output, routing profile, MME, tools
+  const parseChatOptions = (b: { responseFormat?: unknown; profile?: unknown; mme?: unknown; useTools?: unknown }): { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy'; mme?: boolean; useTools?: boolean } => {
+    const out: { responseFormat?: 'text' | 'json'; profile?: 'quality' | 'balanced' | 'economy'; mme?: boolean; useTools?: boolean } = {};
     if (b.responseFormat !== undefined) {
       if (b.responseFormat === 'text' || b.responseFormat === 'json') {
         out.responseFormat = b.responseFormat;
@@ -120,6 +120,13 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
         out.mme = b.mme;
       } else {
         throw new HttpError(400, 'mme must be a boolean');
+      }
+    }
+    if (b.useTools !== undefined) {
+      if (typeof b.useTools === 'boolean') {
+        out.useTools = b.useTools;
+      } else {
+        throw new HttpError(400, 'useTools must be a boolean');
       }
     }
     return out;
@@ -280,7 +287,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
   router.post('/api/projects/:id/chat', async (ctx) => {
     const user = withAuth(ctx);
     const project = getProject(ctx, user.id);
-    const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[]; responseFormat?: unknown; profile?: unknown; mme?: unknown };
+    const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[]; responseFormat?: unknown; profile?: unknown; mme?: unknown; useTools?: unknown };
     const chatOptions = parseChatOptions(b);
     let fileIds = (b.fileIds ?? []).slice(0, 5);
     if (b.fileIds === undefined) {
@@ -300,7 +307,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
 
   router.post('/api/chat', async (ctx) => {
     const user = withAuth(ctx);
-    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown };
+    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown; useTools?: unknown };
     const chatOptions = parseChatOptions(b);
     const result = await orchestrator.run(user.id, { goal: b.message ?? '', ...chatOptions }, b.conversationId);
     return result;
@@ -338,7 +345,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
         .all(project.id) as Array<{ content_text: string }>;
       fileTexts = projectFiles.map((f) => f.content_text);
     }
-    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown };
+    const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown; useTools?: unknown };
     const chatOptions = parseChatOptions(b);
     const goal = (b.message ?? '').trim();
     if (!goal) throw new HttpError(400, 'Message content is required');
@@ -372,6 +379,7 @@ export function buildRouter(db: DatabaseSync, gateway: ModelGateway): Router {
         validation: result.validation,
         budget: result.budget,
         evaluation: result.evaluation,
+        toolUsage: result.toolUsage,
       });
     } catch (err) {
       send('error', { error: err instanceof HttpError ? err.message : 'Streaming failed' });

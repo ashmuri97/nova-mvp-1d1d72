@@ -1,6 +1,21 @@
-import { CompletionRequest, CompletionResult, HealthStatus, ModelInfo } from './types.js';
+import { ChatMessage, CompletionRequest, CompletionResult, HealthStatus, ModelInfo, ToolCall } from './types.js';
 import { estimateTokens } from './util.js';
 import { StreamCallback } from './streaming.js';
+
+/**
+ * Map an internal ChatMessage onto the OpenAI chat-completions wire format:
+ * tool answers become role:"tool" with tool_call_id, and an assistant echo
+ * of requested tool calls carries tool_calls.
+ */
+function toWireMessage(m: ChatMessage): Record<string, unknown> {
+  if (m.role === 'tool') {
+    return { role: 'tool', tool_call_id: m.toolCallId, name: m.name, content: m.content };
+  }
+  if (m.toolCalls && m.toolCalls.length > 0) {
+    return { role: 'assistant', content: m.content, tool_calls: m.toolCalls.map((c: ToolCall) => ({ id: c.id, type: c.type, function: c.function })) };
+  }
+  return { role: m.role, content: m.content };
+}
 
 /**
  * OpenAI-compatible chat-completions adapter. Enabled only when
@@ -84,9 +99,10 @@ export function createOpenAiCompatibleModel(config: {
           },
           body: JSON.stringify({
             model: config.modelId,
-            messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+            messages: req.messages.map((m) => toWireMessage(m)),
             max_tokens: req.maxTokens ?? 2048,
             ...(req.responseFormat === 'json' ? { response_format: { type: 'json_object' } } : {}),
+            ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
           }),
           signal: controller.signal,
         });
@@ -94,15 +110,18 @@ export function createOpenAiCompatibleModel(config: {
           throw new Error(`Provider HTTP ${res.status}`);
         }
         const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
+          choices?: Array<{ message?: { content?: string; tool_calls?: ToolCall[] } }>;
           usage?: { prompt_tokens?: number; completion_tokens?: number };
         };
-        const text = data.choices?.[0]?.message?.content ?? '';
-        if (!text) throw new Error('Provider returned an empty completion');
+        const message = data.choices?.[0]?.message;
+        const text = message?.content ?? '';
+        const toolCalls = message?.tool_calls && message.tool_calls.length > 0 ? message.tool_calls : undefined;
+        if (!text && !toolCalls) throw new Error('Provider returned an empty completion');
         const realIn = data.usage?.prompt_tokens ?? tokensIn;
         const realOut = data.usage?.completion_tokens ?? estimateTokens(text);
         return {
           text,
+          ...(toolCalls ? { toolCalls } : {}),
           provider: config.providerId,
           model: config.modelId,
           tokensIn: realIn,

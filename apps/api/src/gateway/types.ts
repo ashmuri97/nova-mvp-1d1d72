@@ -12,8 +12,31 @@ export type TaskKind =
 export type Language = 'ar' | 'en' | 'other';
 
 export interface ChatMessage {
-  role: 'user' | 'assistant' | 'system';
+  role: 'user' | 'assistant' | 'system' | 'tool';
   content: string;
+  /** Tool name (role: 'tool'). */
+  name?: string;
+  /** Provider tool_call id this message answers (role: 'tool'). */
+  toolCallId?: string;
+  /** Tool calls the model requested (role: 'assistant' echo of a tool round). */
+  toolCalls?: ToolCall[];
+}
+
+/** A server-side tool offered to the model (OpenAI-compatible function shape). */
+export interface ToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+/** A tool invocation requested by a model (arguments is a JSON string). */
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
 }
 
 /** How a completion should be formatted. */
@@ -34,6 +57,8 @@ export interface CompletionRequest {
   maxTokens?: number;
   /** Ask capable providers for structured JSON output. */
   responseFormat?: ResponseFormat;
+  /** Server-side tools the model may ask to run (Phase 3, tranche 3). */
+  tools?: ToolDefinition[];
 }
 
 export interface CompletionResult {
@@ -44,6 +69,8 @@ export interface CompletionResult {
   tokensOut: number;
   costCredits: number;
   latencyMs: number;
+  /** Tool calls the model requested instead of (or with) a final text answer. */
+  toolCalls?: ToolCall[];
 }
 
 /** Result of a provider health probe (GET /api/models/health). */

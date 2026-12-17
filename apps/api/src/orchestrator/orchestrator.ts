@@ -6,6 +6,7 @@ import { StreamCallback } from '../gateway/streaming.js';
 import { detectLanguage, Language } from '../language.js';
 import { HttpError } from '../router.js';
 import { BudgetSummary, budgetStatus, budgetWarnings, estimateCostCredits } from '../budget.js';
+import { ToolExecution, executeProjectTool, projectToolDefinitions } from '../tools/tools.js';
 
 const AR_KEYWORDS: Array<[TaskKind, string[]]> = [
   ['data', ['بيانات', 'جدول', 'csv', 'excel', 'إحصاء', 'احصاء', 'متوسط', 'تحليل بيانات', 'أعمدة', 'رسوم بيانية']],
@@ -39,6 +40,11 @@ export interface OrchestratorContextInput {
   profile?: RoutingProfile;
   /** Multi-Model Evaluation: run top external models in parallel and pick the best (Phase 3, tranche 2). */
   mme?: boolean;
+  /**
+   * Offer the project tools to the model and execute its tool calls
+   * (Phase 3, tranche 3). Only effective on project chats.
+   */
+  useTools?: boolean;
 }
 
 export interface OrchestratorPlan {
@@ -47,6 +53,8 @@ export interface OrchestratorPlan {
   complexity: 'simple' | 'standard' | 'deep';
   profile: RoutingProfile;
   mme: boolean;
+  /** Names of the tools offered to the model ([] when tool use is off). */
+  tools: string[];
   steps: string[];
   contextSources: string[];
 }
@@ -57,9 +65,14 @@ export interface OrchestratorResult {
   validation: { passed: boolean; checks: string[]; warnings: string[] };
   budget: BudgetSummary;
   evaluation?: MmeEvaluation;
+  /** Executed tool calls (present when the model asked for tools). */
+  toolUsage?: ToolExecution[];
   messageId: number;
   conversationId: number;
 }
+
+/** Hard cap on model → tool → model rounds per request. */
+export const MAX_TOOL_ROUNDS = 3;
 
 function classify(goal: string): TaskKind {
   const lower = goal.toLowerCase();
@@ -201,6 +214,7 @@ export class Orchestrator {
       complexity,
       profile,
       mme: input.mme === true,
+      tools: input.useTools === true && input.projectId !== undefined ? projectToolDefinitions().map((t) => t.function.name) : [],
       steps: buildPlanSteps(taskKind, language, complexity),
       contextSources: sources,
     };
@@ -293,6 +307,74 @@ export class Orchestrator {
     return { scopes: statuses, warnings: [...preWarnings, ...budgetWarnings(statuses, plan.language)] };
   }
 
+  /**
+   * Model → tools → model loop (Phase 3, tranche 3). The model is offered the
+   * project tools; every tool call it requests is executed server-side,
+   * scoped to the project, and the JSON result is fed back for at most
+   * MAX_TOOL_ROUNDS rounds. Tool execution never throws: failures go back to
+   * the model as {ok:false, error} results.
+   */
+  private async runToolLoop(
+    messages: ChatMessage[],
+    plan: OrchestratorPlan,
+    responseFormat: ResponseFormat,
+    projectId: number | undefined
+  ): Promise<{ completion: CompletionResult; toolUsage: ToolExecution[] }> {
+    const conversation: ChatMessage[] = [...messages];
+    const toolUsage: ToolExecution[] = [];
+    let completion = await this.gateway.complete(
+      { messages: conversation, taskKind: plan.taskKind, language: plan.language, responseFormat, tools: projectToolDefinitions() },
+      { profile: plan.profile }
+    );
+    let round = 1;
+    while ((completion.toolCalls?.length ?? 0) > 0 && round < MAX_TOOL_ROUNDS) {
+      const calls = completion.toolCalls!;
+      conversation.push({ role: 'assistant', content: completion.text, toolCalls: calls });
+      for (const call of calls) {
+        let args: unknown;
+        try {
+          args = JSON.parse(call.function.arguments);
+        } catch {
+          args = undefined;
+        }
+        const exec = executeProjectTool(this.db, projectId, call.function.name, args);
+        toolUsage.push(exec);
+        conversation.push({
+          role: 'tool',
+          name: call.function.name,
+          toolCallId: call.id,
+          content: JSON.stringify(exec.ok ? { ok: true, result: exec.result } : { ok: false, error: exec.error }),
+        });
+      }
+      completion = await this.gateway.complete(
+        { messages: conversation, taskKind: plan.taskKind, language: plan.language, responseFormat, tools: projectToolDefinitions() },
+        { profile: plan.profile }
+      );
+      round++;
+    }
+    return { completion, toolUsage };
+  }
+
+  /** Extra warnings for the tool path (loop cap, local engine, failed calls). */
+  private toolWarnings(plan: OrchestratorPlan, completion: CompletionResult, toolUsage: ToolExecution[]): string[] {
+    const warnings: string[] = [];
+    if (completion.toolCalls && completion.toolCalls.length > 0) {
+      warnings.push(
+        plan.language === 'ar'
+          ? `بلغت حلقة الأدوات حدها الأقصى (${MAX_TOOL_ROUNDS} جولات) وثمة استدعاءات أدوات لم تُنفَّذ`
+          : `Tool loop reached its cap (${MAX_TOOL_ROUNDS} rounds); some requested tool calls were not executed`
+      );
+    }
+    if (plan.tools.length > 0 && toolUsage.length === 0 && completion.provider === 'nova-local') {
+      warnings.push(
+        plan.language === 'ar'
+          ? 'الأدوات غير مدعومة مع المحرك المحلي؛ نُفِّذت الإجابة بدون أدوات'
+          : 'Tools are not supported by the local engine; answered without tools'
+      );
+    }
+    return warnings;
+  }
+
   async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
     const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
     const responseFormat = input.responseFormat ?? 'text';
@@ -304,7 +386,12 @@ export class Orchestrator {
 
     let completion: CompletionResult;
     let evaluation: MmeEvaluation | undefined;
-    if (plan.mme) {
+    let toolUsage: ToolExecution[] = [];
+    if (plan.tools.length > 0) {
+      const looped = await this.runToolLoop(messages, plan, responseFormat, input.projectId);
+      completion = looped.completion;
+      toolUsage = looped.toolUsage;
+    } else if (plan.mme) {
       const evaluated = await this.gateway.completeEvaluated(
         { messages, taskKind: plan.taskKind, language: plan.language, responseFormat },
         { profile: plan.profile }
@@ -319,10 +406,20 @@ export class Orchestrator {
     }
 
     const validation = this.validate(goal, completion, plan.language, responseFormat);
+    validation.warnings.push(...this.toolWarnings(plan, completion, toolUsage));
     const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
     const budget = this.buildBudget(userId, input.projectId, plan, preWarnings);
 
-    return { plan, completion, validation, budget, evaluation, messageId, conversationId: convId };
+    return {
+      plan,
+      completion,
+      validation,
+      budget,
+      evaluation,
+      ...(toolUsage.length > 0 ? { toolUsage } : {}),
+      messageId,
+      conversationId: convId,
+    };
   }
 
   /**
@@ -330,7 +427,8 @@ export class Orchestrator {
    * but the completion is streamed to onDelta as it is produced.
    *
    * With mme the evaluation needs every candidate's full answer before it can
-   * choose, so the winning text is delivered as a single delta after judging.
+   * choose, and with tools the model needs whole tool results before its next
+   * round — so both deliver the final text as a single delta after the loop.
    */
   async runStream(
     userId: number,
@@ -348,7 +446,13 @@ export class Orchestrator {
 
     let completion: CompletionResult;
     let evaluation: MmeEvaluation | undefined;
-    if (plan.mme) {
+    let toolUsage: ToolExecution[] = [];
+    if (plan.tools.length > 0) {
+      const looped = await this.runToolLoop(messages, plan, responseFormat, input.projectId);
+      completion = looped.completion;
+      toolUsage = looped.toolUsage;
+      onDelta(completion.text);
+    } else if (plan.mme) {
       const evaluated = await this.gateway.completeEvaluated(
         { messages, taskKind: plan.taskKind, language: plan.language, responseFormat },
         { profile: plan.profile }
@@ -365,9 +469,19 @@ export class Orchestrator {
     }
 
     const validation = this.validate(goal, completion, plan.language, responseFormat);
+    validation.warnings.push(...this.toolWarnings(plan, completion, toolUsage));
     const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
     const budget = this.buildBudget(userId, input.projectId, plan, preWarnings);
 
-    return { plan, completion, validation, budget, evaluation, messageId, conversationId: convId };
+    return {
+      plan,
+      completion,
+      validation,
+      budget,
+      evaluation,
+      ...(toolUsage.length > 0 ? { toolUsage } : {}),
+      messageId,
+      conversationId: convId,
+    };
   }
 }
