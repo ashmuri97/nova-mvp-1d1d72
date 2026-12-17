@@ -142,11 +142,11 @@ function profileFor(complexity: OrchestratorPlan['complexity']): RoutingProfile 
 export class Orchestrator {
   constructor(private db: DataStore, private gateway: ModelGateway) {}
 
-  private loadProjectContext(projectId: number | undefined, fileTexts: string[], language: Language): { context: string; sources: string[] } {
+  private async loadProjectContext(projectId: number | undefined, fileTexts: string[], language: Language): Promise<{ context: string; sources: string[] }> {
     const sources: string[] = [];
     const parts: string[] = [];
     if (projectId) {
-      const memory = this.db.all<{ kind: string; key: string; value: string }>(
+      const memory = await this.db.all<{ kind: string; key: string; value: string }>(
         'SELECT kind, key, value FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC LIMIT 20',
         [projectId]
       );
@@ -196,11 +196,11 @@ export class Orchestrator {
     return { passed: jsonOk && warnings.filter((w) => w.includes('فارغة')).length === 0, checks, warnings };
   }
 
-  private prepareRun(
+  private async prepareRun(
     userId: number,
     input: OrchestratorContextInput,
     conversationId?: number
-  ): { goal: string; plan: OrchestratorPlan; context: string; convId: number } {
+  ): Promise<{ goal: string; plan: OrchestratorPlan; context: string; convId: number }> {
     const goal = input.goal?.trim();
     if (!goal) throw new HttpError(400, 'Message content is required');
 
@@ -208,7 +208,7 @@ export class Orchestrator {
     const taskKind = classify(goal);
     const complexity = estimateComplexity(goal);
     const profile = input.profile ?? profileFor(complexity);
-    const { context, sources } = this.loadProjectContext(input.projectId, input.fileTexts ?? [], language);
+    const { context, sources } = await this.loadProjectContext(input.projectId, input.fileTexts ?? [], language);
     const plan: OrchestratorPlan = {
       taskKind,
       language,
@@ -222,39 +222,39 @@ export class Orchestrator {
 
     let convId = conversationId;
     if (convId) {
-      const conv = this.db.get<{ id: number; user_id: number; project_id: number | null }>(
+      const conv = await this.db.get<{ id: number; user_id: number; project_id: number | null }>(
         'SELECT id, user_id, project_id FROM conversations WHERE id = ?',
         [convId]
       );
       if (!conv || conv.user_id !== userId) throw new HttpError(404, 'Conversation not found');
     } else {
       const title = goal.slice(0, 60);
-      const res = this.db.insert(
+      const res = await this.db.insert(
         'INSERT INTO conversations (project_id, user_id, title) VALUES (?, ?, ?)',
         [input.projectId ?? null, userId, title]
       );
       convId = res.id;
     }
 
-    this.db.run('INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)', [convId, 'user', goal]);
+    await this.db.run('INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)', [convId, 'user', goal]);
 
     return { goal, plan, context, convId };
   }
 
-  private persistResult(
+  private async persistResult(
     userId: number,
     input: OrchestratorContextInput,
     convId: number,
     taskKind: TaskKind,
     completion: CompletionResult
-  ): number {
-    const user = this.db.get<{ credits: number }>('SELECT credits FROM users WHERE id = ?', [userId]);
+  ): Promise<number> {
+    const user = await this.db.get<{ credits: number }>('SELECT credits FROM users WHERE id = ?', [userId]);
     if (!user) throw new HttpError(401, 'Authentication required');
     if (user.credits < completion.costCredits) {
       throw new HttpError(402, 'Insufficient credits for this operation');
     }
 
-    const msgRes = this.db.insert(
+    const msgRes = await this.db.insert(
       `INSERT INTO messages (conversation_id, role, content, model, provider, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
@@ -263,16 +263,16 @@ export class Orchestrator {
       ]
     );
 
-    this.db.run(
+    await this.db.run(
       `INSERT INTO usage_events (user_id, provider, model, task_kind, tokens_in, tokens_out, cost_credits, latency_ms)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [userId, completion.provider, completion.model, taskKind, completion.tokensIn, completion.tokensOut, completion.costCredits, completion.latencyMs]
     );
 
-    this.db.run('UPDATE users SET credits = credits - ? WHERE id = ?', [completion.costCredits, userId]);
+    await this.db.run('UPDATE users SET credits = credits - ? WHERE id = ?', [completion.costCredits, userId]);
 
     if (input.projectId) {
-      this.db.run('UPDATE projects SET updated_at = ? WHERE id = ?', [new Date().toISOString(), input.projectId]);
+      await this.db.run('UPDATE projects SET updated_at = ? WHERE id = ?', [new Date().toISOString(), input.projectId]);
     }
 
     return msgRes.id;
@@ -283,8 +283,8 @@ export class Orchestrator {
    * this operation from the head of the routed chain and warn when the
    * estimate exceeds the remaining budget of any scope. Warnings never block.
    */
-  private budgetPreWarnings(userId: number, projectId: number | undefined, plan: OrchestratorPlan, promptText: string): string[] {
-    const statuses = budgetStatus(this.db, userId, projectId);
+  private async budgetPreWarnings(userId: number, projectId: number | undefined, plan: OrchestratorPlan, promptText: string): Promise<string[]> {
+    const statuses = await budgetStatus(this.db, userId, projectId);
     const warnings: string[] = [];
     const head = this.gateway.route(plan.taskKind, plan.language, { profile: plan.profile })[0];
     if (!head) return warnings;
@@ -303,8 +303,8 @@ export class Orchestrator {
   }
 
   /** Final budget summary: fresh spend plus pre- and post-execution warnings. */
-  private buildBudget(userId: number, projectId: number | undefined, plan: OrchestratorPlan, preWarnings: string[]): BudgetSummary {
-    const statuses = budgetStatus(this.db, userId, projectId);
+  private async buildBudget(userId: number, projectId: number | undefined, plan: OrchestratorPlan, preWarnings: string[]): Promise<BudgetSummary> {
+    const statuses = await budgetStatus(this.db, userId, projectId);
     return { scopes: statuses, warnings: [...preWarnings, ...budgetWarnings(statuses, plan.language)] };
   }
 
@@ -338,7 +338,7 @@ export class Orchestrator {
         } catch {
           args = undefined;
         }
-        const exec = executeProjectTool(this.db, projectId, call.function.name, args);
+        const exec = await executeProjectTool(this.db, projectId, call.function.name, args);
         toolUsage.push(exec);
         conversation.push({
           role: 'tool',
@@ -377,13 +377,13 @@ export class Orchestrator {
   }
 
   async run(userId: number, input: OrchestratorContextInput, conversationId?: number): Promise<OrchestratorResult> {
-    const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
+    const { goal, plan, context, convId } = await this.prepareRun(userId, input, conversationId);
     const responseFormat = input.responseFormat ?? 'text';
     const messages: ChatMessage[] = [
       { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
       { role: 'user', content: goal },
     ];
-    const preWarnings = this.budgetPreWarnings(userId, input.projectId, plan, messages.map((m) => m.content).join('\n'));
+    const preWarnings = await this.budgetPreWarnings(userId, input.projectId, plan, messages.map((m) => m.content).join('\n'));
 
     let completion: CompletionResult;
     let evaluation: MmeEvaluation | undefined;
@@ -408,8 +408,8 @@ export class Orchestrator {
 
     const validation = this.validate(goal, completion, plan.language, responseFormat);
     validation.warnings.push(...this.toolWarnings(plan, completion, toolUsage));
-    const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
-    const budget = this.buildBudget(userId, input.projectId, plan, preWarnings);
+    const messageId = await this.persistResult(userId, input, convId, plan.taskKind, completion);
+    const budget = await this.buildBudget(userId, input.projectId, plan, preWarnings);
 
     return {
       plan,
@@ -437,13 +437,13 @@ export class Orchestrator {
     conversationId: number | undefined,
     onDelta: StreamCallback
   ): Promise<OrchestratorResult> {
-    const { goal, plan, context, convId } = this.prepareRun(userId, input, conversationId);
+    const { goal, plan, context, convId } = await this.prepareRun(userId, input, conversationId);
     const responseFormat = input.responseFormat ?? 'text';
     const messages: ChatMessage[] = [
       { role: 'system', content: buildSystemPrompt(plan.taskKind, plan.language, context) },
       { role: 'user', content: goal },
     ];
-    const preWarnings = this.budgetPreWarnings(userId, input.projectId, plan, messages.map((m) => m.content).join('\n'));
+    const preWarnings = await this.budgetPreWarnings(userId, input.projectId, plan, messages.map((m) => m.content).join('\n'));
 
     let completion: CompletionResult;
     let evaluation: MmeEvaluation | undefined;
@@ -471,8 +471,8 @@ export class Orchestrator {
 
     const validation = this.validate(goal, completion, plan.language, responseFormat);
     validation.warnings.push(...this.toolWarnings(plan, completion, toolUsage));
-    const messageId = this.persistResult(userId, input, convId, plan.taskKind, completion);
-    const budget = this.buildBudget(userId, input.projectId, plan, preWarnings);
+    const messageId = await this.persistResult(userId, input, convId, plan.taskKind, completion);
+    const budget = await this.buildBudget(userId, input.projectId, plan, preWarnings);
 
     return {
       plan,

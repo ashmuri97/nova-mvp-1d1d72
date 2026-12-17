@@ -14,11 +14,13 @@ import { exportXlsx } from '../exports/xlsx.js';
 import { exportPdf } from '../exports/pdf.js';
 import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userSpend, projectSpend } from '../budget.js';
 
+interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
+
 export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   const router = new Router();
   const orchestrator = new Orchestrator(db, gateway);
 
-  const withAuth = (ctx: RequestContext) => {
+  const withAuth = async (ctx: RequestContext) => {
     // Download/export links are plain navigations and cannot set headers, so a
     // session token may also be supplied via ?token= (GET only).
     const header = ctx.req.headers['authorization'];
@@ -27,15 +29,15 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
       const q = ctx.query.get('token');
       if (q) token = q;
     }
-    const user = authenticate(db, token);
+    const user = await authenticate(db, token);
     if (!user) throw new HttpError(401, 'Authentication required');
     ctx.userId = user.id;
     return user;
   };
 
-  const getProject = (ctx: RequestContext, userId: number) => {
+  const getProject = async (ctx: RequestContext, userId: number) => {
     const id = Number(ctx.params.id);
-    const project = db.get<{ id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string }>(
+    const project = await db.get<ProjectRecord>(
       'SELECT * FROM projects WHERE id = ?',
       [id]
     );
@@ -46,8 +48,8 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   // ---------- health ----------
   // Includes the live schema state: driver, capabilities and the migration
   // ledger, so a deployment can be checked for schema drift at a glance.
-  router.get('/api/health', () => {
-    const migrations = migrationStatus(db);
+  router.get('/api/health', async () => {
+    const migrations = await migrationStatus(db);
     return {
       status: 'ok',
       time: new Date().toISOString(),
@@ -65,33 +67,33 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   });
 
   // ---------- auth ----------
-  router.post('/api/auth/register', (ctx) => {
+  router.post('/api/auth/register', async (ctx) => {
     const b = ctx.body as { email?: string; password?: string; name?: string };
-    const user = registerUser(db, b.email ?? '', b.password ?? '', b.name ?? '');
-    const login = loginUser(db, b.email ?? '', b.password ?? '');
-    db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [user.id, 'user.register', user.email]);
+    const user = await registerUser(db, b.email ?? '', b.password ?? '', b.name ?? '');
+    const login = await loginUser(db, b.email ?? '', b.password ?? '');
+    await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [user.id, 'user.register', user.email]);
     return { token: login.token, user };
   });
 
-  router.post('/api/auth/login', (ctx) => {
+  router.post('/api/auth/login', async (ctx) => {
     const b = ctx.body as { email?: string; password?: string };
     return loginUser(db, b.email ?? '', b.password ?? '');
   });
 
-  router.post('/api/auth/logout', (ctx) => {
+  router.post('/api/auth/logout', async (ctx) => {
     const header = ctx.req.headers['authorization'];
-    logout(db, typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined);
+    await logout(db, typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined);
     return { ok: true };
   });
 
-  router.get('/api/me', (ctx) => {
-    const user = withAuth(ctx);
+  router.get('/api/me', async (ctx) => {
+    const user = await withAuth(ctx);
     return getUserById(db, user.id);
   });
 
   // Phase 3, tranche 2: set the user-level cost budget (soft limit in credits)
-  router.patch('/api/me', (ctx) => {
-    const user = withAuth(ctx);
+  router.patch('/api/me', async (ctx) => {
+    const user = await withAuth(ctx);
     const b = ctx.body as { budgetCredits?: unknown };
     if (b.budgetCredits === undefined) {
       throw new HttpError(400, 'budgetCredits is required (non-negative number or null)');
@@ -100,20 +102,20 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
     if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
       throw new HttpError(400, 'budgetCredits must be a non-negative number or null');
     }
-    setUserBudget(db, user.id, budget);
-    return { user: getUserById(db, user.id), budget: getUserBudget(db, user.id) };
+    await setUserBudget(db, user.id, budget);
+    return { user: await getUserById(db, user.id), budget: await getUserBudget(db, user.id) };
   });
 
   // ---------- models ----------
-  router.get('/api/models', (ctx) => {
-    withAuth(ctx);
+  router.get('/api/models', async (ctx) => {
+    await withAuth(ctx);
     const descriptors = gateway.listDescriptors();
     return { models: descriptors };
   });
 
   // Phase 3: provider health checks (probes every registered model in parallel)
   router.get('/api/models/health', async (ctx) => {
-    withAuth(ctx);
+    await withAuth(ctx);
     const models = await gateway.checkHealth();
     return { models };
   });
@@ -153,39 +155,39 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   };
 
   // ---------- projects ----------
-  router.post('/api/projects', (ctx) => {
-    const user = withAuth(ctx);
+  router.post('/api/projects', async (ctx) => {
+    const user = await withAuth(ctx);
     const b = ctx.body as { name?: string; description?: string };
     const name = (b.name ?? '').trim();
     if (!name) throw new HttpError(400, 'Project name is required');
-    const res = db.insert(
+    const res = await db.insert(
       'INSERT INTO projects (user_id, name, description) VALUES (?, ?, ?)',
       [user.id, name, (b.description ?? '').trim()]
     );
-    const project = db.get('SELECT * FROM projects WHERE id = ?', [res.id]);
+    const project = await db.get('SELECT * FROM projects WHERE id = ?', [res.id]);
     return project;
   });
 
-  router.get('/api/projects', (ctx) => {
-    const user = withAuth(ctx);
+  router.get('/api/projects', async (ctx) => {
+    const user = await withAuth(ctx);
     return {
-      projects: db.all('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC', [user.id]),
+      projects: await db.all('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC', [user.id]),
     };
   });
 
-  router.get('/api/projects/:id', (ctx) => {
-    const user = withAuth(ctx);
+  router.get('/api/projects/:id', async (ctx) => {
+    const user = await withAuth(ctx);
     return getProject(ctx, user.id);
   });
 
-  router.patch('/api/projects/:id', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.patch('/api/projects/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     const b = ctx.body as { name?: string; description?: string; status?: string; budgetCredits?: unknown };
     const name = (b.name ?? project.name).trim() || project.name;
     const description = b.description ?? project.description;
     const status = ['active', 'paused', 'archived'].includes(b.status ?? '') ? b.status! : project.status;
-    db.run('UPDATE projects SET name = ?, description = ?, status = ?, updated_at = ? WHERE id = ?', [
+    await db.run('UPDATE projects SET name = ?, description = ?, status = ?, updated_at = ? WHERE id = ?', [
       name, description, status, new Date().toISOString(), project.id,
     ]);
     if (b.budgetCredits !== undefined) {
@@ -193,31 +195,31 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
       if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
         throw new HttpError(400, 'budgetCredits must be a non-negative number or null');
       }
-      setProjectBudget(db, project.id, budget);
+      await setProjectBudget(db, project.id, budget);
     }
     return db.get('SELECT * FROM projects WHERE id = ?', [project.id]);
   });
 
-  router.delete('/api/projects/:id', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
-    db.run('DELETE FROM projects WHERE id = ?', [project.id]);
-    db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [user.id, 'project.delete', `project ${project.id}`]);
+  router.delete('/api/projects/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    await db.run('DELETE FROM projects WHERE id = ?', [project.id]);
+    await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [user.id, 'project.delete', `project ${project.id}`]);
     return { ok: true };
   });
 
   // ---------- project memory ----------
-  router.get('/api/projects/:id/memory', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.get('/api/projects/:id/memory', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     return {
-      memory: db.all('SELECT * FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC', [project.id]),
+      memory: await db.all('SELECT * FROM project_memory WHERE project_id = ? ORDER BY updated_at DESC', [project.id]),
     };
   });
 
-  router.post('/api/projects/:id/memory', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.post('/api/projects/:id/memory', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     const b = ctx.body as { kind?: string; key?: string; value?: string };
     const kind = b.kind ?? 'fact';
     if (!['decision', 'requirement', 'preference', 'fact', 'issue'].includes(kind)) {
@@ -226,7 +228,7 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
     const key = (b.key ?? '').trim();
     const value = (b.value ?? '').trim();
     if (!key || !value) throw new HttpError(400, 'Memory key and value are required');
-    const res = db.insert(
+    const res = await db.insert(
       `INSERT INTO project_memory (project_id, kind, key, value) VALUES (?, ?, ?, ?)
        ON CONFLICT(project_id, kind, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       [project.id, kind, key, value]
@@ -234,20 +236,20 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
     return db.get('SELECT * FROM project_memory WHERE id = ?', [res.id]);
   });
 
-  router.delete('/api/projects/:id/memory/:mid', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.delete('/api/projects/:id/memory/:mid', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     const mid = Number(ctx.params.mid);
-    const entry = db.get('SELECT id FROM project_memory WHERE id = ? AND project_id = ?', [mid, project.id]);
+    const entry = await db.get('SELECT id FROM project_memory WHERE id = ? AND project_id = ?', [mid, project.id]);
     if (!entry) throw new HttpError(404, 'Memory entry not found');
-    db.run('DELETE FROM project_memory WHERE id = ?', [mid]);
+    await db.run('DELETE FROM project_memory WHERE id = ?', [mid]);
     return { ok: true };
   });
 
   // ---------- files ----------
-  router.post('/api/projects/:id/files', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.post('/api/projects/:id/files', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     const b = ctx.body as { name?: string; mime?: string; contentBase64?: string };
     const name = (b.name ?? '').trim();
     if (!name) throw new HttpError(400, 'File name is required');
@@ -269,27 +271,27 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
       text = extracted.length > 20 ? extracted : '';
     }
 
-    const res = db.insert(
+    const res = await db.insert(
       'INSERT INTO files (project_id, user_id, name, mime, size, content_text) VALUES (?, ?, ?, ?, ?, ?)',
       [project.id, user.id, name, mime, buf.length, text]
     );
     return { id: res.id, name, mime, size: buf.length, textExtracted: text.length > 0 };
   });
 
-  router.get('/api/projects/:id/files', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.get('/api/projects/:id/files', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     return {
-      files: db.all(
+      files: await db.all(
         'SELECT id, name, mime, size, length(content_text) AS extracted_chars, created_at FROM files WHERE project_id = ? ORDER BY created_at DESC',
         [project.id]
       ),
     };
   });
 
-  router.get('/api/files/:id', (ctx) => {
-    const user = withAuth(ctx);
-    const file = db.get<{ id: number; user_id: number; project_id: number; name: string; mime: string; content_text: string }>(
+  router.get('/api/files/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    const file = await db.get<{ id: number; user_id: number; project_id: number; name: string; mime: string; content_text: string }>(
       'SELECT * FROM files WHERE id = ?',
       [Number(ctx.params.id)]
     );
@@ -297,23 +299,23 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
     return { id: file.id, name: file.name, mime: file.mime, text: file.content_text };
   });
 
-  router.delete('/api/files/:id', (ctx) => {
-    const user = withAuth(ctx);
-    const file = db.get<{ id: number; user_id: number }>('SELECT id, user_id FROM files WHERE id = ?', [Number(ctx.params.id)]);
+  router.delete('/api/files/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    const file = await db.get<{ id: number; user_id: number }>('SELECT id, user_id FROM files WHERE id = ?', [Number(ctx.params.id)]);
     if (!file || file.user_id !== user.id) throw new HttpError(404, 'File not found');
-    db.run('DELETE FROM files WHERE id = ?', [file.id]);
+    await db.run('DELETE FROM files WHERE id = ?', [file.id]);
     return { ok: true };
   });
 
   // ---------- conversations & chat ----------
   router.post('/api/projects/:id/chat', async (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     const b = ctx.body as { message?: string; conversationId?: number; fileIds?: number[]; responseFormat?: unknown; profile?: unknown; mme?: unknown; useTools?: unknown };
     const chatOptions = parseChatOptions(b);
     let fileIds = (b.fileIds ?? []).slice(0, 5);
     if (b.fileIds === undefined) {
-      const projectFiles = db.all<{ id: number }>(
+      const projectFiles = await db.all<{ id: number }>(
         'SELECT id FROM files WHERE project_id = ? AND length(content_text) > 0 ORDER BY created_at DESC LIMIT 5',
         [project.id]
       );
@@ -321,7 +323,7 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
     }
     const fileTexts: string[] = [];
     for (const fid of fileIds) {
-      const f = db.get<{ content_text: string }>('SELECT content_text FROM files WHERE id = ? AND project_id = ?', [fid, project.id]);
+      const f = await db.get<{ content_text: string }>('SELECT content_text FROM files WHERE id = ? AND project_id = ?', [fid, project.id]);
       if (f?.content_text) fileTexts.push(f.content_text);
     }
     const result = await orchestrator.run(user.id, { goal: b.message ?? '', projectId: project.id, fileTexts, ...chatOptions }, b.conversationId);
@@ -329,32 +331,32 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   });
 
   router.post('/api/chat', async (ctx) => {
-    const user = withAuth(ctx);
+    const user = await withAuth(ctx);
     const b = ctx.body as { message?: string; conversationId?: number; responseFormat?: unknown; profile?: unknown; mme?: unknown; useTools?: unknown };
     const chatOptions = parseChatOptions(b);
     const result = await orchestrator.run(user.id, { goal: b.message ?? '', ...chatOptions }, b.conversationId);
     return result;
   });
 
-  router.get('/api/projects/:id/conversations', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.get('/api/projects/:id/conversations', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     return {
-      conversations: db.all(
+      conversations: await db.all(
         'SELECT id, title, created_at FROM conversations WHERE project_id = ? ORDER BY created_at DESC',
         [project.id]
       ),
     };
   });
 
-  router.get('/api/conversations/:id', (ctx) => {
-    const user = withAuth(ctx);
-    const conv = db.get<{ id: number; user_id: number; project_id: number | null; title: string }>(
+  router.get('/api/conversations/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    const conv = await db.get<{ id: number; user_id: number; project_id: number | null; title: string }>(
       'SELECT id, user_id, project_id, title FROM conversations WHERE id = ?',
       [Number(ctx.params.id)]
     );
     if (!conv || conv.user_id !== user.id) throw new HttpError(404, 'Conversation not found');
-    const messages = db.all(
+    const messages = await db.all(
       'SELECT id, role, content, model, provider, task_kind, tokens_in, tokens_out, cost_credits, latency_ms, created_at FROM messages WHERE conversation_id = ? ORDER BY id ASC',
       [conv.id]
     );
@@ -363,12 +365,12 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
 
   // ---------- streaming chat (SSE) ----------
   const streamChat = async (ctx: RequestContext, projectId: number | null) => {
-    const user = withAuth(ctx);
+    const user = await withAuth(ctx);
     let project: { id: number } | null = null;
     let fileTexts: string[] = [];
     if (projectId !== null) {
-      project = getProject(ctx, user.id);
-      const projectFiles = db.all<{ content_text: string }>(
+      project = await getProject(ctx, user.id);
+      const projectFiles = await db.all<{ content_text: string }>(
         'SELECT content_text FROM files WHERE project_id = ? AND length(content_text) > 0 ORDER BY created_at DESC LIMIT 5',
         [project.id]
       );
@@ -420,41 +422,41 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   router.post('/api/chat/stream', (ctx) => streamChat(ctx, null));
 
   // ---------- knowledge search (FTS5) ----------
-  router.get('/api/projects/:id/search', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
+  router.get('/api/projects/:id/search', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
     const q = ctx.query.get('q') ?? '';
-    const { engine, hits } = searchProjectKnowledge(db, project.id, q);
+    const { engine, hits } = await searchProjectKnowledge(db, project.id, q);
     return { engine, query: q, hits };
   });
 
   // ---------- artifacts ----------
-  router.post('/api/messages/:id/artifact', (ctx) => {
-    const user = withAuth(ctx);
+  router.post('/api/messages/:id/artifact', async (ctx) => {
+    const user = await withAuth(ctx);
     const b = ctx.body as { name?: string; kind?: string };
     return createArtifactFromMessage(db, user.id, Number(ctx.params.id), b.name ?? '', b.kind ?? 'document');
   });
 
-  router.get('/api/projects/:id/artifacts', (ctx) => {
-    const user = withAuth(ctx);
-    const project = getProject(ctx, user.id);
-    return { artifacts: listArtifacts(db, project.id) };
+  router.get('/api/projects/:id/artifacts', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { artifacts: await listArtifacts(db, project.id) };
   });
 
-  router.get('/api/artifacts/:id', (ctx) => {
-    const user = withAuth(ctx);
+  router.get('/api/artifacts/:id', async (ctx) => {
+    const user = await withAuth(ctx);
     return getArtifact(db, user.id, Number(ctx.params.id));
   });
 
-  router.post('/api/artifacts/:id/versions', (ctx) => {
-    const user = withAuth(ctx);
+  router.post('/api/artifacts/:id/versions', async (ctx) => {
+    const user = await withAuth(ctx);
     const b = ctx.body as { content?: string; note?: string };
     return addArtifactVersion(db, user.id, Number(ctx.params.id), b.content ?? '', b.note ?? '');
   });
 
-  router.delete('/api/artifacts/:id', (ctx) => {
-    const user = withAuth(ctx);
-    deleteArtifact(db, user.id, Number(ctx.params.id));
+  router.delete('/api/artifacts/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    await deleteArtifact(db, user.id, Number(ctx.params.id));
     return { ok: true };
   });
 
@@ -471,19 +473,19 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
 
   const sanitizeName = (name: string) => name.trim().replace(/\s+/g, '-').slice(0, 60) || 'nova-artifact';
 
-  router.get('/api/artifacts/:id/download', (ctx) => {
-    const user = withAuth(ctx);
+  router.get('/api/artifacts/:id/download', async (ctx) => {
+    const user = await withAuth(ctx);
     const version = ctx.query.get('version') !== null ? Number(ctx.query.get('version')) : undefined;
-    const { artifact, content } = getVersionContent(db, user.id, Number(ctx.params.id), version);
+    const { artifact, content } = await getVersionContent(db, user.id, Number(ctx.params.id), version);
     sendDownload(ctx, Buffer.from(content, 'utf8'), 'text/markdown; charset=utf-8', `${sanitizeName(artifact.name)}.md`);
   });
 
-  router.get('/api/artifacts/:id/export/:format', (ctx) => {
-    const user = withAuth(ctx);
+  router.get('/api/artifacts/:id/export/:format', async (ctx) => {
+    const user = await withAuth(ctx);
     const format = (ctx.params.format ?? '').toLowerCase();
     if (!['md', 'docx', 'pdf', 'xlsx'].includes(format)) throw new HttpError(400, 'Unsupported export format');
     const version = ctx.query.get('version') !== null ? Number(ctx.query.get('version')) : undefined;
-    const { artifact, content } = getVersionContent(db, user.id, Number(ctx.params.id), version);
+    const { artifact, content } = await getVersionContent(db, user.id, Number(ctx.params.id), version);
     const base = sanitizeName(artifact.name);
     if (format === 'md') {
       sendDownload(ctx, Buffer.from(content, 'utf8'), 'text/markdown; charset=utf-8', `${base}.md`);
@@ -497,33 +499,33 @@ export function buildRouter(db: DataStore, gateway: ModelGateway): Router {
   });
 
   // ---------- usage ----------
-  router.get('/api/usage/summary', (ctx) => {
-    const user = withAuth(ctx);
-    const byProvider = db.all(
+  router.get('/api/usage/summary', async (ctx) => {
+    const user = await withAuth(ctx);
+    const byProvider = await db.all(
       `SELECT provider, model, COUNT(*) AS calls, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
               SUM(cost_credits) AS cost_credits, AVG(latency_ms) AS avg_latency_ms
        FROM usage_events WHERE user_id = ? GROUP BY provider, model ORDER BY calls DESC`,
       [user.id]
     );
-    const byTask = db.all(
+    const byTask = await db.all(
       'SELECT task_kind, COUNT(*) AS calls, SUM(cost_credits) AS cost_credits FROM usage_events WHERE user_id = ? GROUP BY task_kind',
       [user.id]
     );
-    const me = getUserById(db, user.id);
+    const me = await getUserById(db, user.id);
     // Phase 3, tranche 2: budget status (user + every project)
-    const projects = db.all<{ id: number; name: string }>(
+    const projects = await db.all<{ id: number; name: string }>(
       'SELECT id, name FROM projects WHERE user_id = ? ORDER BY updated_at DESC',
       [user.id]
     );
-    const userLimit = getUserBudget(db, user.id);
-    const userSpent = userSpend(db, user.id);
+    const userLimit = await getUserBudget(db, user.id);
+    const userSpent = await userSpend(db, user.id);
     const budgets = {
       user: { limit: userLimit, spent: userSpent, remaining: userLimit === null ? null : userLimit - userSpent },
-      projects: projects.map((p) => {
-        const limit = getProjectBudget(db, p.id);
-        const spent = projectSpend(db, p.id);
+      projects: await Promise.all(projects.map(async (p) => {
+        const limit = await getProjectBudget(db, p.id);
+        const spent = await projectSpend(db, p.id);
         return { id: p.id, name: p.name, limit, spent, remaining: limit === null ? null : limit - spent };
-      }),
+      })),
     };
     return { credits: me.credits, byProvider, byTask, budgets };
   });
