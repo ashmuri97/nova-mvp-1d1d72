@@ -60,6 +60,10 @@ const I18N = {
     brandAssets: 'الأصول (شعارات وصور وأيقونات)', addAsset: 'إضافة أصل', assetFile: 'الملف المرتبط',
     brandKinds: { logo: 'شعار', image: 'صورة', icon: 'أيقونة' }, saveBranding: 'حفظ الهوية',
     brandHint: 'تُغذي هذه الهوية تلقائياً برومبتات توليد الصور في هذا المشروع.',
+    decks: 'العروض والإنفوغرافيك', deckTemplates: 'القالب', deckTopic: 'موضوع العرض',
+    generateDeck: 'إنشاء العرض', generatingDeck: 'جارٍ إنشاء العرض…', noDecks: 'لا توجد عروض بعد. اختر قالباً واكتب الموضوع وابدأ.',
+    deckHint: 'تُولَّد العروض والإنفوغرافيك من قوالب منظمة عبر نموذج المشروع، وتُصدَّر PDF بخط عربي مدمج وبلون الهوية البصرية.',
+    downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابقة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
     tagline: 'An intelligent completion platform — from idea to finished work',
@@ -101,6 +105,10 @@ const I18N = {
     brandAssets: 'Assets (logos, images, icons)', addAsset: 'Add asset', assetFile: 'Linked file',
     brandKinds: { logo: 'Logo', image: 'Image', icon: 'Icon' }, saveBranding: 'Save branding',
     brandHint: 'This kit automatically feeds image generation prompts in this project.',
+    decks: 'Decks & infographics', deckTemplates: 'Template', deckTopic: 'Deck topic',
+    generateDeck: 'Create deck', generatingDeck: 'Creating the deck…', noDecks: 'No decks yet. Pick a template, write a topic and start.',
+    deckHint: 'Decks and infographics are generated from structured templates via the project model, exported as PDF with an embedded Arabic font and your branding palette.',
+    downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
 
@@ -113,6 +121,8 @@ const state = {
   tab: 'chat',
   images: [],
   branding: null,
+  decks: [],
+  deckTemplates: [],
   messages: [],
   conversationId: null,
   conversations: [],
@@ -200,7 +210,7 @@ function authHtml(mode) {
 }
 
 async function appHtml() {
-  const tabs = ['chat', 'images', 'branding', 'files', 'memory', 'artifacts', 'history', 'usage'];
+  const tabs = ['chat', 'images', 'branding', 'decks', 'files', 'memory', 'artifacts', 'history', 'usage'];
   const p = state.project;
   return `
   ${topbarHtml()}
@@ -342,6 +352,44 @@ async function tabContentHtml() {
         <div id="brand-assets">${(kit.assets || []).map(assetRow).join('')}</div>
         <button class="btn btn-sm" id="add-asset-btn" style="margin-bottom:12px">+ ${t('addAsset')}</button>
         <div><button class="btn btn-primary" id="save-branding-btn">${t('saveBranding')}</button></div>
+      </div>`;
+    }
+    case 'decks': {
+      await Promise.all([loadDeckTemplates(), loadDecks()]);
+      const nameOf = (tpl) => (state.lang === 'en' ? tpl.nameEn : tpl.nameAr);
+      const descOf = (tpl) => (state.lang === 'en' ? tpl.descEn : tpl.descAr);
+      return `
+      <div class="card">
+        <h3>${t('decks')}</h3>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('deckHint')}</div>
+        <div style="margin-bottom:8px">
+          <label style="display:block;font-size:.85rem;color:var(--text-muted);margin-bottom:4px">${t('deckTemplates')}</label>
+          <select class="input" id="deck-template" style="max-width:420px">
+            ${state.deckTemplates.map((tpl) => `<option value="${esc(tpl.id)}">${esc(nameOf(tpl))}</option>`).join('')}
+          </select>
+          <div id="deck-template-desc" style="font-size:.8rem;color:var(--text-muted);margin-top:4px;max-width:420px">
+            ${state.deckTemplates.length ? esc(descOf(state.deckTemplates.find((x) => x.id === state.deckTemplates[0].id) || state.deckTemplates[0])) : ''}
+          </div>
+        </div>
+        <div class="chat-input-row" style="margin-bottom:12px">
+          <textarea class="input" id="deck-topic" rows="2" placeholder="${t('deckTopic')}"></textarea>
+          <button class="btn btn-primary" id="generate-deck-btn">${t('generateDeck')}</button>
+        </div>
+        <div id="decks-list">
+          ${state.decks.length === 0 ? `<div class="empty-state">${t('noDecks')}</div>` : state.decks.map((d) => `
+            <div class="file-row">
+              <div>
+                <strong>${esc(d.name)}</strong>
+                <span class="badge">${esc(d.kind || '')}</span>
+                <span class="badge">${t('version')} ${d.version}</span>
+                <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(d.updated_at.slice(0, 16).replace('T', ' '))}</div>
+              </div>
+              <div style="display:flex;gap:6px">
+                <a class="btn btn-sm btn-primary" href="${API.fileUrl(`/api/artifacts/${d.id}/deck.pdf`)}">${t('downloadPdf')}</a>
+                <button class="btn btn-sm btn-danger" data-del-artifact="${d.id}">${t('deleteFile')}</button>
+              </div>
+            </div>`).join('')}
+        </div>
       </div>`;
     }
     case 'files': {
@@ -508,6 +556,18 @@ async function loadBranding() {
   state.branding = data.kit || null;
 }
 
+async function loadDecks() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/decks`);
+  state.decks = data.decks || [];
+}
+
+async function loadDeckTemplates() {
+  if (state.deckTemplates.length) return;
+  const data = await API.get('/api/deck-templates');
+  state.deckTemplates = data.templates || [];
+}
+
 async function loadModels() {
   if (state.models.length) return;
   const data = await API.get('/api/models');
@@ -667,6 +727,35 @@ async function generateImage() {
     toast(err.message || t('toastError'));
     btn.disabled = false;
     btn.textContent = t('generateImage');
+  }
+}
+
+async function generateDeck() {
+  const topicEl = document.getElementById('deck-topic');
+  const templateEl = document.getElementById('deck-template');
+  const btn = document.getElementById('generate-deck-btn');
+  const topic = topicEl.value.trim();
+  if (!topic || !state.project) { toast(t('toastError')); return; }
+  btn.disabled = true;
+  btn.textContent = t('generatingDeck');
+  try {
+    const data = await API.post(`/api/projects/${state.project.id}/decks`, {
+      templateId: templateEl.value, topic,
+    });
+    state.decks.unshift({
+      id: data.artifact.id,
+      name: data.artifact.name,
+      kind: 'deck',
+      version: data.artifact.version,
+      updated_at: data.artifact.createdAt,
+    });
+    toast(t('toastSaved'));
+    render();
+  } catch (err) {
+    const msg = String(err.message || '');
+    toast(msg.includes('template') || msg.includes('502') ? t('deckFailed') : (msg || t('toastError')));
+    btn.disabled = false;
+    btn.textContent = t('generateDeck');
   }
 }
 
@@ -894,6 +983,16 @@ function wireApp() {
   if (uploadBtn) uploadBtn.onclick = uploadFile;
   const generateBtn = document.getElementById('generate-image-btn');
   if (generateBtn) generateBtn.onclick = generateImage;
+  const generateDeckBtn = document.getElementById('generate-deck-btn');
+  if (generateDeckBtn) generateDeckBtn.onclick = generateDeck;
+  const deckTemplateSel = document.getElementById('deck-template');
+  if (deckTemplateSel) {
+    deckTemplateSel.onchange = () => {
+      const descEl = document.getElementById('deck-template-desc');
+      const tpl = state.deckTemplates.find((x) => x.id === deckTemplateSel.value);
+      if (descEl && tpl) descEl.textContent = state.lang === 'en' ? tpl.descEn : tpl.descAr;
+    };
+  }
   const addColorBtn = document.getElementById('add-color-btn');
   if (addColorBtn) addColorBtn.onclick = addBrandColorRow;
   const addAssetBtn = document.getElementById('add-asset-btn');

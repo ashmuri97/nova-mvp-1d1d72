@@ -11,10 +11,12 @@ import {
 import { searchProjectKnowledge } from '../search/search.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng } from '../creative/images.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
+import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
 import { exportDocx } from '../exports/docx.js';
 import { exportXlsx } from '../exports/xlsx.js';
 import { exportPdf } from '../exports/pdf.js';
+import { renderDeckPdf } from '../exports/deck.js';
 import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userSpend, projectSpend } from '../budget.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
@@ -501,6 +503,37 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const project = await getProject(ctx, user.id);
     const b = ctx.body as { name?: unknown; colors?: unknown; fonts?: unknown; tone?: unknown; assets?: unknown };
     return { kit: await saveBrandingKit(db, user.id, project.id, b) };
+  });
+
+  // ---------- Creative Studio: presentation & infographic templates (Phase 4, tranche 3) ----------
+  router.get('/api/deck-templates', async (ctx) => {
+    await withAuth(ctx);
+    return { templates: deckTemplateCatalog() };
+  });
+
+  router.get('/api/projects/:id/decks', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { decks: await listProjectDecks(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/decks', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { templateId?: unknown; topic?: unknown };
+    const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
+    const language = locale?.locale === 'en' ? 'en' : 'ar';
+    return generateProjectDeck(db, gateway, user.id, project.id, b, language);
+  });
+
+  // Render a stored deck artifact as a PDF (the project's branding palette
+  // drives the accent color). A download link: the session token may arrive
+  // via ?token= (withAuth allows it on GET).
+  router.get('/api/artifacts/:id/deck.pdf', async (ctx) => {
+    const user = await withAuth(ctx);
+    const { row, deck, palette } = await getDeckArtifact(db, user.id, Number(ctx.params.id));
+    const pdf = renderDeckPdf(deck, palette);
+    sendDownload(ctx, pdf, 'application/pdf', `${row.name.replace(/[^\w.\-]/g, '_') || 'deck'}.pdf`);
   });
 
   // Serve a stored image artifact as PNG bytes. Inline disposition so the
