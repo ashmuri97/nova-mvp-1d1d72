@@ -21,6 +21,8 @@
 
 - Zero runtime dependencies by default — propose any new dependency in the PR description with justification.
 - Server code lives in `apps/api/src` (routes in `routes/`, engines in `gateway/` and `orchestrator/`).
+- Repository code targets the `DataStore` interface (`src/store/types.ts`): never import `node:sqlite` outside `src/store/`, and keep SQL portable (positional `?` placeholders, explicit ISO timestamps, no dialect-specific functions; driver features behind `capabilities`).
+- Schema changes ship as the next versioned migration in `src/store/migrations.ts` with SQL for both dialects — never edit an already-applied migration, append version N+1 instead.
 - All user-facing text supports Arabic and English; Arabic is the primary language, RTL first.
 
 ## Definition of Done

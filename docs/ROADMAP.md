@@ -25,7 +25,7 @@ Status per the master directive's phased plan. **Nothing below is claimed as don
 
 Known Phase-2 limitations (honest):
 - PDF export uses the PDF core Helvetica font, so non-Latin (Arabic) text is sanitized to Latin-1; DOCX/XLSX/MD exports keep full Unicode. An embedded Unicode font is planned.
-- ~~The Postgres adapter ships schema + connection factory; repository code still targets the SQLite interface (unified in Phase 3).~~ Resolved in Phase 4 below.
+- ~~The Postgres adapter ships schema + connection factory; repository code still targets the SQLite interface (unified in Phase 3).~~ Resolved in the data-layer tranche below.
 
 ## Done — Phase 3 (Model Gateway expansion, tranche 1)
 
@@ -46,7 +46,7 @@ Known Phase-2 limitations (honest):
 - ✅ Tool calling (project tools) — `useTools: true` chat option; four server-side tools scoped to the project (`search_knowledge` FTS5, `list_memory`, `list_files`, `read_file`) offered to the model in the OpenAI-compatible function shape; the orchestrator executes requested calls, feeds JSON results back for up to 3 model → tools → model rounds, caps the loop with a warning, reports every call in `toolUsage`, and honestly warns when the local engine cannot call tools
 - ✅ Phase-3 tranche-3 test suite (tool definitions/execution + ownership scoping, adapter wire mapping of tool messages + tool_calls parsing, local-engine behavior, orchestrator loop + cap + refused calls, HTTP + SSE coverage)
 
-## Done — Phase 4 (data layer: repository unification + real migrations)
+## Done — Phase 3 continued (data layer: repository unification + real migrations)
 
 - ✅ Unified data layer — repository code (auth, budgets, search, tools, artifacts, routes, orchestrator) now targets the dialect-neutral `DataStore` interface (`src/store/types.ts`) instead of `node:sqlite` directly; SQL in repository code follows a portability contract (positional `?` placeholders, `insert()` returns the new row id without RETURNING, explicit ISO-8601 timestamps, driver features behind `capabilities.fts`)
 - ✅ SQLite driver over the interface (`src/store/sqlite.ts`, fully implemented and CI-tested) with a `prepare`/`raw` escape hatch for tests only

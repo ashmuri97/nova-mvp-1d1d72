@@ -1,6 +1,6 @@
 # NOVA AI STUDIO — Architecture
 
-Version 0.1 (Phase-1 foundation). References the master directive's principle: *start as a modular monolith; split into services only when evidence demands it.*
+Version 0.2 — updated through the data-layer unification (repository code on the unified `DataStore` interface + real, versioned migrations). References the master directive's principle: *start as a modular monolith; split into services only when evidence demands it.*
 
 ## System shape
 
@@ -16,6 +16,7 @@ Version 0.1 (Phase-1 foundation). References the master directive's principle: *
 ├────────────────────────────────────────────────────┤
 │  Routes (src/routes/routes.ts)                     │
 │  auth · projects · memory · files · chat · usage   │
+│  artifacts · search · tools · budgets              │
 ├────────────────────────────────────────────────────┤
 │  Orchestrator (src/orchestrator/)                  │
 │  understand → plan → execute → validate → deliver  │
@@ -55,6 +56,19 @@ Version 0.1 (Phase-1 foundation). References the master directive's principle: *
 ## Data model
 
 See `src/store/migrations.ts` (the versioned migration registry is the source of truth for both dialects; `src/db.ts` remains a compatibility facade). Ownership: every project/memory/file/conversation row carries `user_id` (or resolves to it through `project_id`) and every query filters/validates ownership before returning data.
+
+Schema history (ordered registry, one ledger row per applied version in `schema_migrations`):
+
+| Version | Name | Adds |
+| --- | --- | --- |
+| 1 | base-schema | users, sessions, projects, conversations, messages, project_memory, files, artifacts, usage_events, audit_log |
+| 2 | artifact-versioning | artifact `version`/`updated_at` columns + `artifact_versions` |
+| 3 | knowledge-fts | FTS5 index `knowledge_fts` + triggers + backfill (SQLite); GIN index over `files` (Postgres) |
+| 4 | cost-budgets | nullable `budget_credits` on users and projects |
+
+Migration semantics: pending migrations apply on open, each inside its own transaction, and are recorded in the `schema_migrations` ledger. Migrations 1-4 are idempotent (IF NOT EXISTS plus explicit column guards), so a database created before the ledger existed converges safely with its data untouched. Adding a schema change means appending version N+1 to the registry with SQL for both dialects — never editing an already-applied migration.
+
+Data-layer portability contract (repository code): positional `?` placeholders, `insert()` returns the new row id without RETURNING in the SQL, explicit ISO-8601 timestamps, no dialect-specific functions, driver features behind `capabilities` (e.g. `fts` with a LIKE fallback).
 
 ## Design system tokens
 
