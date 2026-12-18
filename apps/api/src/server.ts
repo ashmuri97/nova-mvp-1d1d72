@@ -1,4 +1,4 @@
-import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -138,37 +138,72 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   }
 });
 
-/** Start listening only when run directly — tests import the server and bind their own port. */
-function startListening(port: number, remainingRetries: number): void {
-  server.once('error', (err: NodeJS.ErrnoException) => {
+/**
+ * Bind with EADDRINUSE retries. Exported so the regression test
+ * (test/listenretry.test.ts) can drive it on its own Server instances.
+ *
+ * The subtle bug this fixes: server.listen(port, host, cb) registers cb as a
+ * one-shot 'listening' listener, and a FAILED attempt never removes it. So a
+ * bind that succeeds after N retries fires N+1 stale callbacks — the startup
+ * banner printed once per attempt and, far worse, the scheduler/billing/backup
+ * timers started once per attempt too (N sweeps per minute, and with the
+ * async Postgres driver a real duplicate-fire window on due schedules,
+ * renewals and backups). Dropping the stale 'listening' listeners before
+ * every attempt keeps exactly one.
+ */
+export function bindWithRetry(
+  srv: Server,
+  port: number,
+  host: string,
+  remainingRetries: number,
+  onReady: (actualPort: number) => void,
+  onFatal: (message: string) => void
+): void {
+  srv.removeAllListeners('listening');
+  srv.once('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE' && remainingRetries > 0) {
       console.warn(`Port ${port} is in use, trying ${port + 1}...`);
-      startListening(port + 1, remainingRetries - 1);
+      bindWithRetry(srv, port + 1, host, remainingRetries - 1, onReady, onFatal);
     } else {
-      console.error(`NOVA API failed to listen on ${HOST}:${port}: ${err.message}`);
-      process.exit(1);
+      onFatal(`NOVA API failed to listen on ${host}:${port}: ${err.message}`);
     }
   });
-  server.listen(port, HOST, () => {
-    const addr = server.address();
-    const actualPort = addr && typeof addr === 'object' ? addr.port : port;
-    console.log(`NOVA AI STUDIO API listening on http://${HOST}:${actualPort}`);
-    console.log(`Model gateway: ${gateway.listDescriptors().map((m) => `${m.id}${m.enabled ? '' : ' (disabled)'}`).join(', ')}`);
-    // Scheduled tasks: an in-process 1-minute sweep fires due schedules.
-    // It lives and dies with this process — while the server is down,
-    // nothing fires, and missed windows are never backfilled.
-    startSchedulerTimer(db, gateway);
-    // Billing renewals ride the same honesty: an in-process 1-minute sweep
-    // grants due plan renewals. Downtime skips whole intervals (one grant
-    // at the next tick, never a backfill), and there is no payment
-    // processing anywhere — the sweep grants bookkeeping credits only.
-    startBillingTimer(db);
-    // Optional scheduled backups: opt-in via NOVA_BACKUP_INTERVAL_MIN
-    // (disabled unless set). The dumps land on the same disk as the database
-    // (NOVA_BACKUP_DIR), the timer dies with the process, and missed windows
-    // are never backfilled — the same honesty as the sweeps above.
-    startBackupTimer(db);
+  srv.listen(port, host, () => {
+    const addr = srv.address();
+    onReady(addr && typeof addr === 'object' ? addr.port : port);
   });
+}
+
+/** Start listening only when run directly — tests import the server and bind their own port. */
+function startListening(port: number, remainingRetries: number): void {
+  bindWithRetry(
+    server,
+    port,
+    HOST,
+    remainingRetries,
+    (actualPort) => {
+      console.log(`NOVA AI STUDIO API listening on http://${HOST}:${actualPort}`);
+      console.log(`Model gateway: ${gateway.listDescriptors().map((m) => `${m.id}${m.enabled ? '' : ' (disabled)'}`).join(', ')}`);
+      // Scheduled tasks: an in-process 1-minute sweep fires due schedules.
+      // It lives and dies with this process — while the server is down,
+      // nothing fires, and missed windows are never backfilled.
+      startSchedulerTimer(db, gateway);
+      // Billing renewals ride the same honesty: an in-process 1-minute sweep
+      // grants due plan renewals. Downtime skips whole intervals (one grant
+      // at the next tick, never a backfill), and there is no payment
+      // processing anywhere — the sweep grants bookkeeping credits only.
+      startBillingTimer(db);
+      // Optional scheduled backups: opt-in via NOVA_BACKUP_INTERVAL_MIN
+      // (disabled unless set). The dumps land on the same disk as the database
+      // (NOVA_BACKUP_DIR), the timer dies with the process, and missed windows
+      // are never backfilled — the same honesty as the sweeps above.
+      startBackupTimer(db);
+    },
+    (message) => {
+      console.error(message);
+      process.exit(1);
+    }
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

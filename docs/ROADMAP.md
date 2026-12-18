@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 and Phase 8 are COMPLETE below; Phase 9 "Advanced Automation" is underway below — its first tranche, workflow data piping, is merged)
+(Phase 7 and Phase 8 are COMPLETE below; Phase 9 "Advanced Automation" is underway below — its first two tranches, workflow data piping and the port-retry listen fix, are merged)
+
+## Done — Phase 9 (Advanced Automation, tranche 2)
+
+- ✓ Port-retry listen fix (`src/server.ts`, NO migration) — a real bug surfaced by a live run with occupied ports: `server.listen(port, host, cb)` registers cb as a one-shot 'listening' listener, and a FAILED EADDRINUSE attempt never removes it, so a bind that succeeded after N retries fired N+1 stale callbacks. The visible half was cosmetic — the startup banner printed once per attempt ("Port 8787 is in use, trying 8788…" warnings, then the same "NOVA AI STUDIO API listening" line three times). The invisible half was not cosmetic: the same callback starts the in-process scheduler, billing and backup timers, so each failed port attempt started another full copy of all three sweeps — N sweeps per minute forever, and with the async Postgres driver (NOVA_DB_DRIVER=postgres) the sweeps no longer serialize, opening a duplicate-fire window on due schedules, renewals and backups (the default SQLite driver is synchronous, so its sweeps serialize and a due schedule still fires once — stated, not assumed). The fix is structural: the retry logic moved into an exported `bindWithRetry` that drops the stale 'listening' listeners before every attempt, so exactly one callback survives per successful bind — one banner, one of each timer, verified live (three occupied ports, exactly one banner). Honest scope: the retry ladder itself is unchanged (PORT + up to 10 increments, then an honest logged exit), the banner text is unchanged, and no scheduler policy changed — the enable/disable flag and the other Phase 9 candidates remain honestly not built. (ADR-033, tests in `test/listenretry.test.ts`.)
 
 ## Done — Phase 9 (Advanced Automation, tranche 1)
 
@@ -215,6 +219,9 @@ Known Phase-2 limitations (honest):
 - Workflow data piping (backward-only {{steps.N.summary}} references,
   definition-time validation, run-time resolution to the capped recorded
   summary — tranche 1 above)
+- Port-retry listen fix (stale 'listening' callbacks after EADDRINUSE retries
+  printed the startup banner once per attempt AND started the scheduler,
+  billing and backup timers once per attempt — bug fix, tranche 2 above)
 - Honestly NOT built yet (candidates for later tranches, no promises):
   background/async execution (the synchronous-inside-the-request policy
   stands), mid-run cancel, and external webhooks firing workflows (the
