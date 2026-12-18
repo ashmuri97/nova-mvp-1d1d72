@@ -109,6 +109,12 @@ const I18N = {
     workflowApprovalRequired: 'موافقة مطلوبة', runWorkflow: 'تشغيل', runningWorkflow: 'جارٍ التشغيل… (متزامن)',
     workflowRuns: 'التشغيلات', viewWorkflowRuns: 'التشغيلات',
     stepInputFocus: 'سؤال التركيز (اختياري)', stepInputTarget: 'الملف الهدف (اختياري)', stepInputPerspective: 'المنظور', stepInputCode: 'الشيفرة', stepInputMessage: 'الرسالة',
+    triggers: 'المشغِّلات', triggersHint: 'يربط مشغِّلٌ حدثاً داخل المشروع (رفع ملف، إنشاء لقطة، اكتمال تحليل/اختبارات/مراجعة) بمسار عمل، فيعمل المسار تلقائياً عند وقوع الحدث — تنفيذاً متزامناً داخل الطلب الذي سبّب الحدث. لا تبريد ولا تكرار: كل حدث مطابق يطلق تشغيلاً، وكل تشغيل مقيَّد بميزانيته وبوابته (مسار مشترط للموافقة يبقى منتظراً ولن توافق المشغِّلات).',
+    triggerWorkflow: 'المسار المستهدف', triggerEvent: 'الحدث', createTrigger: 'إنشاء مشغِّل', creatingTrigger: 'جارٍ الإنشاء…',
+    noTriggers: 'لا مشغِّلات بعد. اختر مساراً وحدثاً ثم أنشئ المشغِّل.',
+    deleteTrigger: 'حذف المشغِّل',
+    eventFileUploaded: 'رفع ملف', eventCommitCreated: 'إنشاء لقطة git', eventAnalysisCompleted: 'اكتمال تحليل', eventTestsCompleted: 'اكتمال اختبارات', eventReviewCompleted: 'اكتمال مراجعة',
+    triggeredBy: 'أطلقه',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -200,6 +206,12 @@ const I18N = {
     workflowApprovalRequired: 'approval required', runWorkflow: 'Run', runningWorkflow: 'Running… (synchronous)',
     workflowRuns: 'Runs', viewWorkflowRuns: 'Runs',
     stepInputFocus: 'Focus question (optional)', stepInputTarget: 'Target file (optional)', stepInputPerspective: 'Perspective', stepInputCode: 'Code', stepInputMessage: 'Message',
+    triggers: 'Triggers', triggersHint: 'A trigger binds an in-project event (file upload, git commit, analysis/tests/review completion) to a workflow, and the workflow runs automatically when the event happens — synchronously inside the request that caused it. No cooldown or dedup: every matching event fires a run, each bounded by its budget and its gate (a gated workflow stays pending_approval — triggers cannot approve).',
+    triggerWorkflow: 'Target workflow', triggerEvent: 'Event', createTrigger: 'Create trigger', creatingTrigger: 'Creating…',
+    noTriggers: 'No triggers yet. Pick a workflow and an event, then create the trigger.',
+    deleteTrigger: 'Delete trigger',
+    eventFileUploaded: 'file uploaded', eventCommitCreated: 'git commit created', eventAnalysisCompleted: 'analysis completed', eventTestsCompleted: 'tests completed', eventReviewCompleted: 'review completed',
+    triggeredBy: 'fired by',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -236,6 +248,8 @@ const state = {
   workflowRuns: [],
   workflowRunDetail: null,
   workflowDraft: { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] },
+  triggers: [],
+  triggerDraft: { workflowId: '', event: 'file_uploaded' },
   messages: [],
   conversationId: null,
   conversations: [],
@@ -827,6 +841,8 @@ async function tabContentHtml() {
     }
     case 'workflows': {
       const TOOL_LABELS = { analysis: t('toolAnalysis'), tests: t('toolTests'), review: t('toolReview'), code: t('toolCode'), chat: t('toolChat') };
+      const EVENT_LABELS = { file_uploaded: t('eventFileUploaded'), commit_created: t('eventCommitCreated'), analysis_completed: t('eventAnalysisCompleted'), tests_completed: t('eventTestsCompleted'), review_completed: t('eventReviewCompleted') };
+      const TRIGGER_EVENT_KEYS = ['file_uploaded', 'commit_created', 'analysis_completed', 'tests_completed', 'review_completed'];
       const runStatusLabel = (s) => s === 'pending_approval' ? t('runStatusPending')
         : s === 'running' ? t('runStatusRunning')
         : s === 'completed' ? t('runStatusCompleted')
@@ -837,6 +853,7 @@ async function tabContentHtml() {
         : `<span class="badge" style="color:#e0785f">${t('stepFailed')}</span>`;
       const wf = state.workflowDraft;
       await loadWorkflows();
+      await loadTriggers();
       const stepFields = (step, idx) => {
         const inputId = (f) => `wf-step-${idx}-${f}`;
         const val = (f) => esc(String(step.input[f] ?? ''));
@@ -911,6 +928,7 @@ async function tabContentHtml() {
           <button class="btn btn-sm btn-primary" data-wf-approve-run="${rd.run.id}">${t('runApprove')}</button>
           <button class="btn btn-sm btn-danger" data-wf-reject-run="${rd.run.id}">${t('runReject')}</button>
         </div>` : ''}
+        ${rd.run.triggered_by ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">⚡ ${t('triggeredBy')}: ${EVENT_LABELS[rd.run.triggered_by] || rd.run.triggered_by}</div>` : ''}
         ${rd.run.reason ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('runReason')}: ${esc(rd.run.reason)}</div>` : ''}
         ${rd.steps.length ? `<h4>${t('runSteps')}</h4>
           ${rd.steps.map((s) => `
@@ -921,6 +939,25 @@ async function tabContentHtml() {
             <div style="font-size:.85rem">${esc(s.summary)}</div>
           </div>`).join('')}` : ''}
         ` : ''}
+        <h4 style="margin-top:16px">${t('triggers')}</h4>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('triggersHint')}</div>
+        <div class="chat-input-row" style="flex-wrap:wrap">
+          <select class="input" id="trigger-workflow" style="max-width:220px">
+            <option value="">${t('triggerWorkflow')}</option>
+            ${state.workflows.map((w) => `<option value="${w.id}" ${String(state.triggerDraft.workflowId) === String(w.id) ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
+          </select>
+          <select class="input" id="trigger-event" style="max-width:200px">
+            ${TRIGGER_EVENT_KEYS.map((e) => `<option value="${e}" ${state.triggerDraft.event === e ? 'selected' : ''}>${EVENT_LABELS[e]}</option>`).join('')}
+          </select>
+          <button class="btn btn-primary" id="create-trigger-btn">${t('createTrigger')}</button>
+        </div>
+        ${state.triggers.length === 0 ? `<div class="empty-state">${t('noTriggers')}</div>` : state.triggers.map((tr) => `
+          <div class="file-row">
+            <div><span class="badge">⚡ ${EVENT_LABELS[tr.event] || tr.event}</span>
+              <strong>${esc(tr.workflow_name || ('#' + tr.workflow_id))}</strong>
+            </div>
+            <div><button class="btn btn-sm btn-danger" data-delete-trigger="${tr.id}">${t('deleteTrigger')}</button></div>
+          </div>`).join('')}
       </div>`;
     }
     case 'files': {
@@ -1122,6 +1159,8 @@ async function openProject(id) {
   state.workflowRuns = [];
   state.workflowRunDetail = null;
   state.workflowDraft = { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] };
+  state.triggers = [];
+  state.triggerDraft = { workflowId: '', event: 'file_uploaded' };
   await loadConversations();
   render();
 }
@@ -1690,6 +1729,45 @@ async function rejectWorkflowRunAction(id) {
   }
 }
 
+/* ---------- workflow triggers (Phase 6, tranche 3) ---------- */
+
+async function loadTriggers() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/triggers`);
+  state.triggers = data.triggers || [];
+}
+
+async function createTriggerAction() {
+  const btn = document.getElementById('create-trigger-btn');
+  if (!state.project) { toast(t('toastError')); return; }
+  const workflowId = Number(state.triggerDraft.workflowId);
+  if (!workflowId) { toast(t('triggerWorkflow')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('creatingTrigger'); }
+  try {
+    await API.post(`/api/projects/${state.project.id}/triggers`, {
+      workflowId,
+      event: state.triggerDraft.event,
+    });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('createTrigger'); }
+    render();
+  }
+}
+
+async function deleteTriggerAction(id) {
+  try {
+    await API.del(`/api/projects/${state.project.id}/triggers/${id}`);
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    render();
+  }
+}
+
 async function viewReview(id) {
   try {
     const data = await API.get(`/api/artifacts/${id}`);
@@ -2023,6 +2101,13 @@ function wireApp() {
   document.querySelectorAll('[data-workflow-runs]').forEach((b) => { b.onclick = () => viewWorkflowRuns(Number(b.dataset.workflowRuns)); });
   document.querySelectorAll('[data-wf-approve-run]').forEach((b) => { b.onclick = () => approveWorkflowRunAction(Number(b.dataset.wfApproveRun)); });
   document.querySelectorAll('[data-wf-reject-run]').forEach((b) => { b.onclick = () => rejectWorkflowRunAction(Number(b.dataset.wfRejectRun)); });
+  const triggerWorkflowSel = document.getElementById('trigger-workflow');
+  if (triggerWorkflowSel) triggerWorkflowSel.onchange = () => { state.triggerDraft.workflowId = triggerWorkflowSel.value; };
+  const triggerEventSel = document.getElementById('trigger-event');
+  if (triggerEventSel) triggerEventSel.onchange = () => { state.triggerDraft.event = triggerEventSel.value; };
+  const createTriggerBtn = document.getElementById('create-trigger-btn');
+  if (createTriggerBtn) createTriggerBtn.onclick = createTriggerAction;
+  document.querySelectorAll('[data-delete-trigger]').forEach((b) => { b.onclick = () => deleteTriggerAction(Number(b.dataset.deleteTrigger)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

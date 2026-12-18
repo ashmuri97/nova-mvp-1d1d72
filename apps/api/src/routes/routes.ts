@@ -26,6 +26,9 @@ import {
   createWorkflow, listProjectWorkflows, getProjectWorkflow, startWorkflowRun,
   approveWorkflowRun, rejectWorkflowRun, getWorkflowRun, listWorkflowRuns,
 } from '../workflows/runtime.js';
+import {
+  createWorkflowTrigger, listProjectTriggers, deleteWorkflowTrigger, dispatchProjectEvent,
+} from '../workflows/triggers.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -296,6 +299,9 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
       'INSERT INTO files (project_id, user_id, name, mime, size, content_text) VALUES (?, ?, ?, ?, ?, ?)',
       [project.id, user.id, name, mime, buf.length, text]
     );
+    // Any workflow bound to the file-uploaded event runs now, synchronously
+    // within this upload request (dispatch never fails the upload).
+    await dispatchProjectEvent(db, gateway, user.id, project.id, 'file_uploaded');
     return { id: res.id, name, mime, size: buf.length, textExtracted: text.length > 0 };
   });
 
@@ -560,7 +566,11 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const b = ctx.body as { focus?: unknown };
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
     const language = locale?.locale === 'en' ? 'en' : 'ar';
-    return analyzeRepository(db, gateway, user.id, project.id, b, language);
+    const report = await analyzeRepository(db, gateway, user.id, project.id, b, language);
+    // Triggered workflows run after the analysis completed, synchronously
+    // within this request (dispatch never fails the analysis response).
+    await dispatchProjectEvent(db, gateway, user.id, project.id, 'analysis_completed');
+    return report;
   });
 
   // ---------- Development Studio: test generation (Phase 5, tranche 3) ----------
@@ -582,7 +592,9 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const b = ctx.body as { target?: unknown; focus?: unknown };
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
     const language = locale?.locale === 'en' ? 'en' : 'ar';
-    return generateProjectTests(db, gateway, user.id, project.id, b, language);
+    const suite = await generateProjectTests(db, gateway, user.id, project.id, b, language);
+    await dispatchProjectEvent(db, gateway, user.id, project.id, 'tests_completed');
+    return suite;
   });
 
   // ---------- Development Studio: code review agent (Phase 5, tranche 4) ----------
@@ -603,7 +615,9 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const b = ctx.body as { target?: unknown; perspective?: unknown; focus?: unknown };
     const locale = await db.get<{ locale: string }>('SELECT locale FROM users WHERE id = ?', [user.id]);
     const language = locale?.locale === 'en' ? 'en' : 'ar';
-    return reviewProjectCode(db, gateway, user.id, project.id, b, language);
+    const report = await reviewProjectCode(db, gateway, user.id, project.id, b, language);
+    await dispatchProjectEvent(db, gateway, user.id, project.id, 'review_completed');
+    return report;
   });
 
   // ---------- Development Studio: git snapshot history (Phase 5, tranche 5) ----------
@@ -622,7 +636,9 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const user = await withAuth(ctx);
     const project = await getProject(ctx, user.id);
     const b = ctx.body as { message?: unknown };
-    return commitProjectFiles(db, user.id, project.id, b);
+    const commit = await commitProjectFiles(db, user.id, project.id, b);
+    await dispatchProjectEvent(db, gateway, user.id, project.id, 'commit_created');
+    return commit;
   });
 
   router.get('/api/projects/:id/commits/:commitId', async (ctx) => {
@@ -781,6 +797,39 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   router.post('/api/workflow-runs/:id/reject', async (ctx) => {
     const user = await withAuth(ctx);
     return { run: await rejectWorkflowRun(db, user.id, Number(ctx.params.id)) };
+  });
+
+  // ---------- Agents & Automation: workflow triggers (Phase 6, tranche 3) ----------
+  // A trigger binds an internal project event (file upload, commit,
+  // analysis/tests/review completion) to a workflow, and the workflow runs
+  // automatically when the event happens — synchronously inside the request
+  // that caused the event. Dispatch never fails the triggering request, the
+  // run records what fired it (triggered_by), and the workflow's budgets and
+  // approval gate apply unchanged (a gated workflow triggered by an event
+  // stays pending_approval until a human approves — the trigger cannot).
+  // Honest scope: no cooldown/dedup (every matching event fires a run) and
+  // no external webhooks yet — these are the project's own events only.
+  router.get('/api/projects/:id/triggers', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { triggers: await listProjectTriggers(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/triggers', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { workflowId?: unknown; event?: unknown };
+    return { trigger: await createWorkflowTrigger(db, user.id, project.id, b) };
+  });
+
+  router.delete('/api/projects/:id/triggers/:triggerId', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const triggerId = Number(ctx.params.triggerId);
+    const triggers = await listProjectTriggers(db, project.id);
+    if (!triggers.some((tr) => tr.id === triggerId)) throw new HttpError(404, 'Trigger not found');
+    await deleteWorkflowTrigger(db, user.id, triggerId);
+    return { ok: true };
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------

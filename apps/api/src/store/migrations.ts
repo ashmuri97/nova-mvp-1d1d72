@@ -456,6 +456,42 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS workflow_steps (id BIGSERIAL PRIMARY KEY, run_id BIGINT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', cost_credits DOUBLE PRECISION NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(run_id, idx));",
     ],
   },
+  // Phase 6, tranche 3 — triggers: a trigger binds an internal project event
+  // (file upload, commit, analysis/tests/review completion) to a workflow,
+  // so the workflow runs automatically when the event happens — synchronously
+  // inside the request that caused the event. The run records what fired it
+  // (workflow_runs.triggered_by), the workflow's approval gate and budgets
+  // apply unchanged, and dispatch never fails the triggering request.
+  {
+    version: 9,
+    name: 'workflow-triggers',
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS triggers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+        event TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(workflow_id, event)
+      );
+      CREATE INDEX IF NOT EXISTS idx_triggers_project ON triggers(project_id);
+      `,
+    ],
+    // SQLite has no "ADD COLUMN IF NOT EXISTS": the ALTER is guarded by a
+    // PRAGMA check so a re-run (pre-ledger convergence) is a true no-op.
+    sqliteProcedural: (db: DatabaseSync) => {
+      const cols = db.prepare('PRAGMA table_info(workflow_runs)').all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === 'triggered_by')) {
+        db.exec('ALTER TABLE workflow_runs ADD COLUMN triggered_by TEXT');
+      }
+    },
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS triggers (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, workflow_id BIGINT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE, event TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(workflow_id, event)); CREATE INDEX IF NOT EXISTS idx_triggers_project ON triggers(project_id);",
+      "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS triggered_by TEXT;",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;

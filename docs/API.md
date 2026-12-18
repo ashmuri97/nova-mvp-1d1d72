@@ -636,3 +636,25 @@ Approve executes a `pending_approval` run synchronously (audit `workflow.approve
 Errors: `400` (invalid definition or step inputs, double-approve), `401` (no session), `404` (project, workflow or run not found or not owned — workflows and runs are user-scoped).
 
 Honest limitations: execution is synchronous inside the HTTP request — no background queue, no mid-run cancel, and a long run holds the request open; a workflow only runs when a user starts it — **no triggers, scheduled runs or event-based starts yet**; the steps' inputs are the definition's stored ones — a step does NOT react to the output of a previous step (no data piping between steps yet); the transcript covers the recorded summaries, not tool-internal detail; and the model decides nothing — a workflow is only as good as the sequence its author defined.
+
+## Agents & Automation: workflow triggers — Phase 6 (tranche 3)
+
+A trigger binds an internal project event to a workflow, and the workflow runs automatically when the event happens. The events are the project's own completion points — dispatched at the route layer after the action succeeded, never inside the services — so a workflow's own tool steps never re-fire triggers (no recursion by design).
+
+### POST /api/projects/:id/triggers
+
+Creates a trigger (session required). Request: `{ "workflowId", "event" }`. Validation: `event` one of `file_uploaded | commit_created | analysis_completed | tests_completed | review_completed`; `workflowId` an integer referring to a workflow the caller owns in THIS project (404 otherwise); at most 10 triggers per project; one trigger per workflow+event (400 on a duplicate). Audits `trigger.create`.
+
+### GET /api/projects/:id/triggers
+
+The project's triggers with their workflow names.
+
+### DELETE /api/projects/:id/triggers/:triggerId
+
+Deletes a trigger (ownership enforced, 404 for another user's or an unknown id). Audits `trigger.delete`.
+
+### How dispatch behaves
+
+When an event happens (a file upload, a commit, a finished analysis, test generation or review), every trigger bound to that event for the project fires its workflow **synchronously inside the same HTTP request** — the triggering request holds open while the workflow runs. Dispatch never fails the causing request: a trigger that errors is audited (`trigger.fire` with the failure) and skipped. Every fired run records what started it (`triggered_by` on the run, shown as a "fired by" badge in the web client), and the workflow's own guardrails apply unchanged: budgets enforced, first failure stops the pipeline, and the approval gate means a triggered run starts `pending_approval` and executes **nothing** until a human approves — the trigger cannot approve. Runs are visible through the workflow-run endpoints like any other run.
+
+Honest limitations: no cooldown, deduplication or rate limit — EVERY matching event fires a run (ten uploads fire ten runs, each bounded by its own budget and gate; the designed guard against runaway automation is the gate, not silent suppression); these are the project's OWN events only — no external webhooks and no schedule-based firing yet (scheduled tasks are a separate remaining tranche); a trigger fires the workflow as defined — the run does not receive the event's payload (no data piping); and there is no enable/disable flag (delete and recreate).
