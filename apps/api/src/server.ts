@@ -12,6 +12,7 @@ import { startSchedulerTimer } from './workflows/schedules.js';
 import { startBillingTimer } from './billing.js';
 import { startBackupTimer } from './backups.js';
 import { observeRequest, recordServerError } from './observability.js';
+import { originRejection, parseAllowedOrigins } from './origin.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -79,6 +80,23 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   securityHeaders(res);
 
   try {
+    // CSRF/origin hardening (tranche 3): a state-changing request that
+    // DECLARES a browser Origin unlike this deployment answers a named
+    // 403 here, before any route runs, and writes an anonymous audit
+    // row (user_id NULL — the refusal precedes authentication). No
+    // Origin header (curl, server-side clients) changes nothing; GET/
+    // HEAD/OPTIONS are exempt (src/origin.ts states the whole rule).
+    const originReason = originRejection(method, req.headers, parseAllowedOrigins(process.env.NOVA_ALLOWED_ORIGINS));
+    if (originReason) {
+      try {
+        await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (NULL, ?, ?)', [
+          'request.origin_rejected', `${method} ${url.pathname}: ${originReason}`,
+        ]);
+      } catch { /* the refusal itself is not hostage to the audit write */ }
+      sendJson(res, 403, { error: originReason });
+      return;
+    }
+
     if (method === 'GET' || method === 'HEAD') {
       if (serveStatic(url.pathname, res)) return;
     }
