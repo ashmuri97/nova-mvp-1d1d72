@@ -658,3 +658,29 @@ Deletes a trigger (ownership enforced, 404 for another user's or an unknown id).
 When an event happens (a file upload, a commit, a finished analysis, test generation or review), every trigger bound to that event for the project fires its workflow **synchronously inside the same HTTP request** — the triggering request holds open while the workflow runs. Dispatch never fails the causing request: a trigger that errors is audited (`trigger.fire` with the failure) and skipped. Every fired run records what started it (`triggered_by` on the run, shown as a "fired by" badge in the web client), and the workflow's own guardrails apply unchanged: budgets enforced, first failure stops the pipeline, and the approval gate means a triggered run starts `pending_approval` and executes **nothing** until a human approves — the trigger cannot approve. Runs are visible through the workflow-run endpoints like any other run.
 
 Honest limitations: no cooldown, deduplication or rate limit — EVERY matching event fires a run (ten uploads fire ten runs, each bounded by its own budget and gate; the designed guard against runaway automation is the gate, not silent suppression); these are the project's OWN events only — no external webhooks and no schedule-based firing yet (scheduled tasks are a separate remaining tranche); a trigger fires the workflow as defined — the run does not receive the event's payload (no data piping); and there is no enable/disable flag (delete and recreate).
+
+## Agents & Automation: scheduled tasks — Phase 6 (tranche 4)
+
+A schedule binds a workflow to a fixed interval and the workflow runs automatically when its time comes. The sweep that fires due schedules runs either on the server's own in-process timer (once a minute, started when the server listens) or through the manual tick endpoint below — both fire **synchronously inside the tick**, in the spirit of the rest of NOVA (no background queue and no worker process exist).
+
+### POST /api/projects/:id/schedules
+
+Creates a schedule (session required). Request: `{ "workflowId", "intervalMinutes" }`. Validation: `intervalMinutes` an integer between 5 and 10080 (a fixed interval — no cron expressions); `workflowId` an integer referring to a workflow the caller owns in THIS project (404 otherwise); at most 10 schedules per project; one schedule per workflow (400 on a duplicate). The first run is one interval from creation — a schedule never fires immediately. Audits `schedule.create`.
+
+### GET /api/projects/:id/schedules
+
+The project's schedules with their workflow names, each row carrying `interval_minutes`, `last_run_at` (null until it has fired) and `next_run_at`.
+
+### DELETE /api/projects/:id/schedules/:scheduleId
+
+Deletes a schedule (ownership enforced, 404 for another user's or an unknown id). Audits `schedule.delete`.
+
+### POST /api/scheduler/tick
+
+Runs the sweep now (session required). Returns `{ "tick": { "due", "fired", "failed" } }`. The tick only fires schedules whose `next_run_at` has already passed — exactly what the server's own timer does on its next tick; no user can make anything run early.
+
+### How the sweep behaves
+
+Every due schedule fires its workflow synchronously inside the sweep, and every fired run records what started it (`triggered_by` = `schedule`, shown as a schedule badge in the web client). A fire that errors is audited (`schedule.fire` with the failure) and skipped — the sweep never throws and never stops for the next schedule — and the schedule still advances: one attempt per interval, win or lose, so a broken schedule does not hammer the gateway on every tick. The workflow's own guardrails apply unchanged: budgets enforced, first failure stops the pipeline, and the approval gate means a scheduled run starts `pending_approval` and executes **nothing** until a human approves — the schedule cannot approve.
+
+Honest limitations: the timer lives inside the API process — while the process is down nothing fires, and there is **no catch-up**: a long-missed schedule fires once at the next tick and the following run is one interval from that moment (missed windows are skipped, never backfilled); fixed intervals only — no cron expressions and no timezone configuration; the sweep's language for chat steps is the schedule owner's locale; and there is no enable/disable flag (delete and recreate — the honest off switch).

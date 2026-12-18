@@ -106,9 +106,13 @@ Known Phase-2 limitations (honest):
 
 - ✅ Workflow triggers (`src/workflows/triggers.ts`, migration 9) — a trigger binds an INTERNAL project event (`file_uploaded`, `commit_created`, `analysis_completed`, `tests_completed`, `review_completed`) to a workflow, and the workflow runs automatically when the event happens. Events dispatch at the ROUTE layer after the action succeeded — never inside the services — so a workflow's own tool steps never re-fire triggers (no recursion by design). Dispatch is synchronous inside the causing request (the upload holds open while the triggered run executes), never fails the causing action (a broken trigger is audited `trigger.fire` and skipped), and every fired run records what started it (`workflow_runs.triggered_by`, added by a PRAGMA-guarded ALTER so pre-ledger convergence stays a no-op; Postgres uses `ADD COLUMN IF NOT EXISTS`). The workflow's guardrails apply unchanged: budget enforced, first failure stops the pipeline, and a gated workflow triggered by an event stays `pending_approval` until a human approves — the trigger cannot approve. No cooldown/dedup: every matching event fires a run (the designed guard is the gate, not silent suppression). One trigger per workflow+event, ≤ 10 per project, orphan rows impossible by FK. Routes: `GET/POST /api/projects/:id/triggers`, `DELETE /api/projects/:id/triggers/:triggerId`; the web client's workflows tab gained a triggers section and a "fired by" badge on triggered runs. Honest limitations: the project's own events only (no external webhooks), no schedule-based firing yet, no event payload passed to the run, no enable/disable flag.
 
+## Done — Phase 6 (Agents & Automation, tranche 4)
+
+- ✅ Scheduled tasks (`src/workflows/schedules.ts`, migration 10) — a schedule binds a workflow to a FIXED interval (5…10080 minutes, enforced by a CHECK on the table so even hand-written rows stay honest; one schedule per workflow via UNIQUE; ≤ 10 per project), and a sweep fires every due schedule. There is no background queue and no worker process — the sweep runs on the server's own in-process timer (once a minute when the server listens, unref'd, with an in-flight guard) or through the manual `POST /api/scheduler/tick`, which fires only what is ALREADY due (no user can make anything run early). Every fire is synchronous inside the tick, records what started it (`triggered_by = 'schedule'`), and the workflow's guardrails apply unchanged: budget enforced, first failure stops it, and a gated workflow stays `pending_approval` — the schedule cannot approve. A failed fire never throws and never stops the sweep: it is audited and skipped, and the schedule still advances (one attempt per interval, win or lose). No catch-up: a long-missed schedule fires once at the next tick, never per missed window. Routes: `GET/POST /api/projects/:id/schedules`, `DELETE /api/projects/:id/schedules/:scheduleId`, `POST /api/scheduler/tick`; the web client's workflows tab gained a schedules section (workflow+interval pickers, schedule list with next/last run, a schedule badge on scheduled runs). Honest limitations: the timer lives and dies with the API process (downtime = nothing fires), fixed intervals only (no cron expressions, no timezone configuration), no enable/disable flag (delete and recreate), and chat-step language follows the schedule owner's locale.
+
 ## Next
 
-(nothing blocked — Phase 6 tranches 1–3 done; remaining Phase 6: scheduled tasks, integrations hub)
+(nothing blocked — Phase 6 tranches 1–4 done; remaining Phase 6: integrations hub)
 
 ## Phase 4 — Creative Studio
 
@@ -129,7 +133,8 @@ Known Phase-2 limitations (honest):
 - ✅ Agent runtime with enforced step/cost budgets and a human approval gate (tranche 1 above; roles/permissions granularity not built, honestly)
 - ✅ Workflow builder — deterministic, user-authored step sequences with enforced budgets and the approval gate (tranche 2 above; no triggers/scheduling/data piping yet, honestly)
 - ✅ Triggers — internal project events (upload, commit, analysis/tests/review completion) fire workflows in-request, never fail the causing action, and cannot bypass the approval gate (tranche 3 above; no webhooks/schedules/payload yet, honestly)
-- Scheduled tasks, integrations hub (OAuth)
+- ✅ Scheduled tasks — fixed intervals fire due workflows on an in-process 1-minute sweep (or a manual tick that never fires early), no catch-up for missed windows, failed fires audited and advanced, the gate applies (tranche 4 above; no cron/timezones/enable-disable yet, honestly)
+- Integrations hub (OAuth)
 
 ## Phase 7 — Scale & Governance
 

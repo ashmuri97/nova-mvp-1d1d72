@@ -492,6 +492,34 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS triggered_by TEXT;",
     ],
   },
+  {
+    version: 10,
+    name: 'workflow-schedules',
+    // Scheduled tasks (Phase 6, tranche 4): a fixed-interval binding between
+    // a project and one of its workflows. One schedule per workflow
+    // (UNIQUE(workflow_id)); the interval bounds are enforced by CHECK so
+    // even a hand-written row stays honest. The sweep reads next_run_at, so
+    // it carries its own index.
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+        interval_minutes INTEGER NOT NULL CHECK (interval_minutes >= 5 AND interval_minutes <= 10080),
+        last_run_at TEXT,
+        next_run_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(workflow_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_schedules_next_run ON schedules(next_run_at);
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS schedules (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, workflow_id BIGINT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE, interval_minutes INTEGER NOT NULL CHECK (interval_minutes >= 5 AND interval_minutes <= 10080), last_run_at TIMESTAMPTZ, next_run_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(workflow_id)); CREATE INDEX IF NOT EXISTS idx_schedules_next_run ON schedules(next_run_at);",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;
