@@ -57,7 +57,9 @@ async function auditDetails(db: DataStore, action: string): Promise<string[]> {
 test('migration 13 creates the team tables, and membership is UNIQUE per team', async () => {
   const db = openDatabase(':memory:');
   const status = await migrationStatus(db);
-  assert.equal(status.latest, 13, 'the ledger knows version 13');
+  // Unpinned from a literal version: a later tranche's migration must not
+  // break this suite — the ledger's latest is always the registry's last.
+  assert.equal(status.latest, MIGRATIONS[MIGRATIONS.length - 1].version);
   const applied = status.applied.map((m) => m.version);
   assert.ok(applied.includes(13));
   assert.equal(MIGRATIONS.find((m) => m.version === 13)?.name, 'rbac-teams');

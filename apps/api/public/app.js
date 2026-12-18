@@ -135,7 +135,7 @@ const I18N = {
     authorize: 'تفويض', authorizing: 'جارٍ إنشاء الرابط…', revokeIntegration: 'إلغاء الربط',
     connectedBadge: 'مرتبط', pendingBadge: 'بانتظار التفويض', notConfigured: 'غير مُهيَّأ',
     openAuthorization: 'افتح رابط التفويض لإكمال الربط (الربط يكتمل في الخادم عند عودة المزوّد برمز التفويض)',
-    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. التعديل الوحيد هو إدارة الأدوار (شريحة 4): ترقية مستخدم إلى مدير أو تنزيله، مع سجل تدقيق لكل تغيير — ولا يمكن تنزيل آخر مدير أبداً.',
+    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. التعديلات: إدارة الأدوار (شريحة 4) مع سجل تدقيق لكل تغيير ولا يمكن تنزيل آخر مدير أبداً، وتعديل الرصيد وتعيين الخطط (شريحة 5): التعديل يستلزم سبباً ولا يمكن أن يجعل الرصيد سالباً، وتعيين خطة يمنح شهرها الأول فوراً ويتجدد آلياً كل 30 يوماً.',
     adminUsers: 'المستخدمون', adminErrors: 'الأعطال المسجَّلة', totalUsers: 'المستخدمون', adminsCount: 'المديرون',
     totalProjects: 'المشاريع', platformSpend: 'إجمالي التكلفة (رصيد)', failedRuns: 'مسارات فاشلة', scheduleFailures: 'إشعالات جدولة فاشلة',
     lastActivity: 'آخر نشاط', noErrors: 'لا أعطال مسجَّلة', adminBadge: 'مدير', schemaUpToDate: 'المخطط محدَّث', schemaPending: 'مخططات معلَّقة',
@@ -144,6 +144,13 @@ const I18N = {
     teamName: 'اسم الفريق', teamNameRequired: 'اسم الفريق مطلوب', teamDescription: 'وصف الفريق (اختياري)', createTeam: 'إنشاء فريق', noTeams: 'لا فرق بعد. أنشئ فريقاً لمشاركة مخرجاتك للقراءة.',
     members: 'الأعضاء', membersCount: 'الأعضاء', sharedCount: 'المشاريع المشتركة', ownerRole: 'مالك', memberRole: 'عضو',
     addMemberPlaceholder: 'بريد مستخدم مسجَّل', addMember: 'إضافة عضو', removeMember: 'إزالة', confirmDeleteTeam: 'حذف الفريق يحذف عضوياته ومشاركاته. متابعة؟',
+    creditsNav: 'الرصيد', creditsHint: 'رصيدك الحالي وإجمالي ما مُنح لك وما استُهلك، والخطط المتاحة وسجل حركات الرصيد. الاستهلاك نفسه مسجَّل في صفحة الاستخدام؛ هذا السجل يغطي المنح والتعديلات والتجديدات فقط.',
+    currentBalance: 'الرصيد الحالي', lifetimeGranted: 'إجمالي المنح', lifetimeSpent: 'إجمالي الاستهلاك', currentPlan: 'الخطة الحالية',
+    plans: 'الخطط', planName: 'الخطة', monthlyCredits: 'رصيد شهري', priceLabel: 'السعر', plansHint: 'لا توجد معالجة مدفوعات في المنصة: السعر عرضي فقط، والخطة يعيّنها مدير وتتجدد آلياً كل 30 يوماً بمنحة رصيد.',
+    creditEvents: 'سجل الرصيد', noCreditEvents: 'لا توجد حركات بعد', eventKind: 'النوع', deltaLabel: 'التغيير', reasonLabel: 'السبب', dateLabel: 'التاريخ',
+    creditKindAdjustment: 'تعديل إداري', creditKindPlan: 'منحة خطة', creditKindRenewal: 'تجديد خطة',
+    planLabel: 'الخطة', adjustCredits: 'تعديل الرصيد', adjustAmount: 'المقدار (قد يكون سالباً)', invalidAmount: 'مقدار غير صالح',
+    toastCreditsAdjusted: 'تم تعديل الرصيد', toastPlanChanged: 'تم تغيير الخطة', assignPlan: 'تعيين خطة', cancelPlan: 'إلغاء الخطة',
     sharedProjects: 'المشاريع المشتركة', noSharedProjects: 'لا مشاريع مشتركة مع هذا الفريق.', projectOwner: 'المالك',
     viewShared: 'عرض', unshare: 'إلغاء المشاركة', shareProject: 'شارك مشروعك', shareBtn: 'مشاركة', shareHint: 'المشاركة قراءة فقط، وتتطلب أن تكون مالك المشروع وعضواً في الفريق.',
     readOnlyBadge: 'قراءة فقط', status: 'الحالة',
@@ -264,7 +271,7 @@ const I18N = {
     authorize: 'Authorize', authorizing: 'Building the link…', revokeIntegration: 'Revoke',
     connectedBadge: 'connected', pendingBadge: 'pending authorization', notConfigured: 'not configured',
     openAuthorization: 'Open the authorization link to finish connecting (the connection completes server-side when the provider redirects back with the code)',
-    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. Its only mutation is role management (tranche 4): promote a user to admin or demote them, every change audited — and the last administrator can never be demoted.',
+    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. Its mutations: role management (tranche 4, every change audited, the last administrator can never be demoted) plus credit adjustment and plan assignment (tranche 5) — an adjustment requires a reason and can never leave a negative balance, and assigning a plan grants its first month immediately and renews every 30 days.',
     adminUsers: 'Users', adminErrors: 'Recorded failures', totalUsers: 'Users', adminsCount: 'Admins',
     totalProjects: 'Projects', platformSpend: 'Total spend (credits)', failedRuns: 'Failed runs', scheduleFailures: 'Failed schedule fires',
     lastActivity: 'Last activity', noErrors: 'No recorded failures', adminBadge: 'admin', schemaUpToDate: 'Schema up to date', schemaPending: 'Pending migrations',
@@ -273,6 +280,13 @@ const I18N = {
     teamName: 'Team name', teamNameRequired: 'Team name is required', teamDescription: 'Description (optional)', createTeam: 'Create team', noTeams: 'No teams yet. Create one to share your outputs read-only.',
     members: 'Members', membersCount: 'Members', sharedCount: 'Shared projects', ownerRole: 'owner', memberRole: 'member',
     addMemberPlaceholder: 'A registered user\'s email', addMember: 'Add member', removeMember: 'Remove', confirmDeleteTeam: 'Deleting the team deletes its memberships and shares. Continue?',
+    creditsNav: 'Credits', creditsHint: 'Your current balance, lifetime grants and spend, the available plans and your credit ledger. Spend itself lives on the usage page; this ledger covers grants, adjustments and renewals only.',
+    currentBalance: 'Current balance', lifetimeGranted: 'Lifetime granted', lifetimeSpent: 'Lifetime spent', currentPlan: 'Current plan',
+    plans: 'Plans', planName: 'Plan', monthlyCredits: 'Monthly credits', priceLabel: 'Price', plansHint: 'There is no payment processing: the price is display-only, an admin assigns the plan, and it renews automatically every 30 days with a credit grant.',
+    creditEvents: 'Credit ledger', noCreditEvents: 'No ledger entries yet', eventKind: 'Kind', deltaLabel: 'Delta', reasonLabel: 'Reason', dateLabel: 'Date',
+    creditKindAdjustment: 'Admin adjustment', creditKindPlan: 'Plan grant', creditKindRenewal: 'Plan renewal',
+    planLabel: 'Plan', adjustCredits: 'Adjust credits', adjustAmount: 'Amount (may be negative)', invalidAmount: 'Invalid amount',
+    toastCreditsAdjusted: 'Credits adjusted', toastPlanChanged: 'Plan changed', assignPlan: 'Assign plan', cancelPlan: 'Cancel plan',
     sharedProjects: 'Shared projects', noSharedProjects: 'No projects shared with this team.', projectOwner: 'Owner',
     viewShared: 'View', unshare: 'Unshare', shareProject: 'Share your project', shareBtn: 'Share', shareHint: 'Sharing is read-only and requires owning the project and belonging to the team.',
     readOnlyBadge: 'read-only', status: 'Status',
@@ -421,6 +435,7 @@ async function appHtml() {
       <button class="nav-item ${!p ? 'active' : ''}" data-nav="overview">${t('overview')}</button>
       <button class="nav-item" data-nav="quick">${t('quickChat')}</button>
       <button class="nav-item" data-nav="usage">${t('usage')}</button>
+      <button class="nav-item" data-nav="credits">${t('creditsNav')}</button>
       <button class="nav-item" data-nav="account">${t('account')}</button>
       <button class="nav-item" data-nav="integrations">${t('integrations')}</button>
       <button class="nav-item" data-nav="teams">${t('teams')}</button>
@@ -444,6 +459,7 @@ async function appHtml() {
 function overviewHtml() {
   if (state.nav === 'quick') return quickChatHtml();
   if (state.nav === 'usage') return usageHtml();
+  if (state.nav === 'credits') return creditsHtml();
   if (state.nav === 'account') return accountHtml();
   if (state.nav === 'integrations') return integrationsHtml();
   if (state.nav === 'teams') return teamsHtml();
@@ -565,6 +581,57 @@ function teamsHtml() {
   return `<div class="card"><h3>${t('teams')}</h3>
     <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('teamsHint')}</div>
     <div class="loading" id="teams-loading">…</div><div id="teams-body"></div></div>`;
+}
+
+function creditsHtml() {
+  return `<div class="card"><h3>${t('creditsNav')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('creditsHint')}</div>
+    <div class="loading" id="credits-loading">…</div><div id="credits-body"></div></div>`;
+}
+
+async function loadCredits() {
+  const loading = document.getElementById('credits-loading');
+  const body = document.getElementById('credits-body');
+  if (!body) return;
+  try {
+    const [summary, plansRes] = await Promise.all([
+      API.get('/api/me/credits'),
+      API.get('/api/plans'),
+    ]);
+    if (loading) loading.remove();
+    const plans = plansRes.plans || [];
+    const fmt = (n) => Number(n).toFixed(1);
+    const kindLabel = (k) => (k === 'admin_adjustment' ? t('creditKindAdjustment')
+      : k === 'plan_grant' ? t('creditKindPlan')
+      : k === 'plan_renewal' ? t('creditKindRenewal') : k);
+    body.innerHTML = `
+      <div class="stat-cards">
+        <div class="stat-card"><div class="value">${fmt(summary.credits)}</div><div class="label">${t('currentBalance')}</div></div>
+        <div class="stat-card"><div class="value">${fmt(summary.granted)}</div><div class="label">${t('lifetimeGranted')}</div></div>
+        <div class="stat-card"><div class="value">${fmt(summary.spent)}</div><div class="label">${t('lifetimeSpent')}</div></div>
+        <div class="stat-card"><div class="value">${summary.subscription ? esc(summary.subscription.planName) : '—'}</div><div class="label">${t('currentPlan')}</div></div>
+      </div>
+      <h4 style="margin-top:18px">${t('plans')}</h4>
+      <table class="data">
+        <thead><tr><th>${t('planName')}</th><th>${t('monthlyCredits')}</th><th>${t('priceLabel')}</th></tr></thead>
+        <tbody>${plans.map((p) => `<tr><td>${esc(p.name)}</td><td>${fmt(p.monthlyCredits)}</td><td style="direction:ltr;unicode-bidi:embed">${esc(p.priceDisplay)}</td></tr>`).join('')}</tbody>
+      </table>
+      <p class="meta" style="color:var(--text-muted);font-size:.8rem;margin-top:6px">${t('plansHint')}</p>
+      <h4 style="margin-top:18px">${t('creditEvents')}</h4>
+      ${summary.events.length === 0 ? `<div class="empty-state">${t('noCreditEvents')}</div>` : `
+      <table class="data">
+        <thead><tr><th>${t('eventKind')}</th><th>${t('deltaLabel')}</th><th>${t('reasonLabel')}</th><th>${t('dateLabel')}</th></tr></thead>
+        <tbody>${summary.events.map((e) => `
+          <tr><td>${kindLabel(e.kind)}</td>
+          <td style="direction:ltr;unicode-bidi:embed;color:${e.delta >= 0 ? 'var(--success,inherit)' : 'var(--danger,inherit)'}">${e.delta >= 0 ? '+' : ''}${fmt(e.delta)}</td>
+          <td>${esc(e.reason)}</td>
+          <td>${esc(String(e.createdAt).slice(0, 19).replace('T', ' '))}</td></tr>`).join('')}
+        </tbody>
+      </table>`}`;
+  } catch (err) {
+    if (loading) loading.remove();
+    toast(err.message || t('toastError'));
+  }
 }
 
 function adminHtml() {
@@ -2446,11 +2513,13 @@ async function loadAdmin() {
   const errorsEl = document.getElementById('admin-errors');
   if (!overviewEl) return;
   try {
-    const [overview, usersRes, errorsRes] = await Promise.all([
+    const [overview, usersRes, errorsRes, plansRes] = await Promise.all([
       API.get('/api/admin/overview'),
       API.get('/api/admin/users'),
       API.get('/api/admin/errors'),
+      API.get('/api/plans'),
     ]);
+    const plans = plansRes.plans || [];
     if (loading) loading.remove();
     const fmt = (n) => Number(n).toFixed(1);
     overviewEl.innerHTML = `
@@ -2468,12 +2537,15 @@ async function loadAdmin() {
     const users = usersRes.users || [];
     usersEl.innerHTML = users.length === 0 ? '<div class="empty-state">—</div>' : `
       <table class="data">
-        <thead><tr><th>ID</th><th>${t('email')}</th><th>${t('name')}</th><th>${t('credits')}</th><th>${t('totalProjects')}</th><th>${t('calls')}</th><th>${t('costLabel')}</th><th>${t('lastActivity')}</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>${t('email')}</th><th>${t('name')}</th><th>${t('credits')}</th><th>${t('planLabel')}</th><th>${t('totalProjects')}</th><th>${t('calls')}</th><th>${t('costLabel')}</th><th>${t('lastActivity')}</th><th></th></tr></thead>
         <tbody>${users.map((u) => `
           <tr><td>${u.id}</td><td style="direction:ltr;unicode-bidi:embed">${esc(u.email)}</td><td>${esc(u.name)}${u.role === 'admin' ? ` <span class="badge">${t('adminBadge')}</span>` : ''}</td>
-          <td>${fmt(u.credits)}</td><td>${u.projects}</td><td>${u.calls}</td><td>${Number(u.cost_credits).toFixed(3)}</td>
+          <td>${fmt(u.credits)}</td>
+          <td><select data-plan="${u.id}"><option value="none" ${u.plan_name ? '' : 'selected'}>—</option>${plans.map((p) => `<option value="${p.id}" ${u.plan_name === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
+          <td>${u.projects}</td><td>${u.calls}</td><td>${Number(u.cost_credits).toFixed(3)}</td>
           <td>${u.last_activity ? esc(String(u.last_activity).slice(0, 19).replace('T', ' ')) : '—'}</td>
-          <td>${u.role === 'admin'
+          <td><button class="btn btn-sm" data-adjust="${u.id}">${t('adjustCredits')}</button>
+          ${u.role === 'admin'
             ? `<button class="btn btn-sm btn-danger" data-demote="${u.id}">${t('demoteToUser')}</button>`
             : `<button class="btn btn-sm" data-promote="${u.id}">${t('promoteToAdmin')}</button>`}</td></tr>`).join('')}
         </tbody>
@@ -2495,6 +2567,47 @@ async function loadAdmin() {
       b.onclick = () => {
         const u = users.find((x) => x.id === Number(b.dataset.demote));
         if (u && confirm(`${t('demoteToUser')} ${u.email}?`)) roleChange(u.id, 'user');
+      };
+    });
+    // Tranche 5: the audited credit adjustment (amount may be negative; the
+    // server refuses a negative balance with 409) and plan assignment.
+    const doAdjust = async (userId) => {
+      const u = users.find((x) => x.id === userId);
+      const amount = prompt(`${t('adjustAmount')}${u ? ' — ' + u.email : ''}`);
+      if (amount === null || amount.trim() === '') return;
+      const delta = Number(amount);
+      if (!Number.isFinite(delta) || delta === 0) { toast(t('invalidAmount')); return; }
+      const reason = prompt(t('reasonLabel'));
+      if (!reason || !reason.trim()) return;
+      try {
+        const res = await API.post(`/api/admin/users/${userId}/credits`, { delta, reason: reason.trim() });
+        toast(`${t('toastCreditsAdjusted')}: ${Number(res.credits).toFixed(1)}`);
+        loadAdmin();
+      } catch (err) { toast(err.message || t('toastError')); }
+    };
+    document.querySelectorAll('[data-adjust]').forEach((b) => {
+      b.onclick = () => doAdjust(Number(b.dataset.adjust));
+    });
+    const planChange = async (userId, value) => {
+      try {
+        if (value === 'none') await API.del(`/api/admin/users/${userId}/plan`);
+        else await API.post(`/api/admin/users/${userId}/plan`, { planId: Number(value) });
+        toast(t('toastPlanChanged'));
+        loadAdmin();
+      } catch (err) { toast(err.message || t('toastError')); loadAdmin(); }
+    };
+    document.querySelectorAll('[data-plan]').forEach((s) => {
+      s.onchange = () => {
+        const userId = Number(s.dataset.plan);
+        const u = users.find((x) => x.id === userId);
+        if (s.value === 'none') {
+          if (u && u.plan_name && confirm(`${t('cancelPlan')} ${u.email}?`)) planChange(userId, 'none');
+          else loadAdmin();
+        } else {
+          const p = plans.find((x) => x.id === Number(s.value));
+          if (p && confirm(`${t('assignPlan')}: ${p.name} → ${u ? u.email : ''}?`)) planChange(userId, s.value);
+          else loadAdmin();
+        }
       };
     });
     const errors = errorsRes.errors || [];
@@ -2531,6 +2644,7 @@ function render() {
     wireCommon();
     wireApp();
     if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
+    if (state.nav === 'credits') loadCredits();
     if (state.nav === 'account') loadAccount();
     if (state.nav === 'integrations') loadIntegrations();
     if (state.nav === 'teams') loadTeams();
