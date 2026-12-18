@@ -4,6 +4,8 @@ Base URL: `http://127.0.0.1:8787` — JSON bodies, UTF-8.
 Auth: `Authorization: Bearer <token>` from register/login.
 Download/export endpoints also accept `?token=<token>` as a query parameter (GET only), because plain navigation links cannot set headers.
 
+Cross-cutting (every route): state-changing requests (POST/PUT/PATCH/DELETE) that declare a browser `Origin` unlike this deployment answer `403` before any route runs — see the CSRF/origin hardening section at the end.
+
 ## Auth
 
 | Method | Path | Body | Notes |
@@ -976,3 +978,16 @@ The single upload surface (`POST /api/projects/:id/files`) scans every decoded b
 A refusal answers a named `422` with the reason as the error message, stores NOTHING (no file row), and writes an audited `file.upload_rejected` row naming the file and project — attempts are visible in the audit trail, never silently dropped. Legitimate textual uploads and non-executable binaries (PNG, zip/DOCX containers) behave exactly as before.
 
 Honest scope: signature + magic-byte checks ONLY, not an antivirus engine — no heuristic analysis, no archive unpacking (zip/DOCX stay legal containers), no sandbox detonation, no database of wild malware. Magic bytes are checked at offset 0 only (an executable hidden mid-file passes — stated, not hidden; the bytes are dropped after text extraction anyway, and the extracted TEXT of a binary payload is inert). The raw bytes were never stored, executed or served anyway, so the residual exposure is the extracted text and its downstream model consumption, both unchanged by this check.
+
+## CSRF/origin hardening — Phase 8 (tranche 3)
+
+Applies to EVERY route uniformly, in `server.ts` BEFORE routing and authentication — documented once here instead of per row. The rule (`src/origin.ts`):
+
+- POST/PUT/PATCH/DELETE requests that DECLARE a browser `Origin` header unlike this deployment answer `403` with a named reason, and the refusal is audited as `request.origin_rejected` — an anonymous row (`user_id` NULL), because the refusal precedes authentication.
+- Same-origin means host:port equality against the `Host` header, or the FIRST `X-Forwarded-Host` value when a proxy forwards one — case-insensitive, default ports (80/443) normalized away, the scheme deliberately NOT compared (a proxy's scheme is not knowable server-side; `requestOrigin()` guesses it the same way for OAuth redirect URIs).
+- The literal `Origin: null` (sandboxed iframe, privacy context) is refused: this platform has no legitimate sandboxed caller.
+- `GET`/`HEAD`/`OPTIONS` are exempt — navigation, static files, download links with `?token=` and the OAuth callback behave exactly as before.
+- Requests with NO `Origin` header (curl, server-side clients, the platform's own tests) are exempt — nothing about non-browser clients changes.
+- `NOVA_ALLOWED_ORIGINS` (comma-separated exact origins, read live per request like the rate limits), when set, REPLACES the same-host default with an authoritative allowlist: every declared Origin on a state-changing request must equal one entry (scheme://host[:port], normalized), INCLUDING the deployment's own origin — an operator who sets it must list their own site too.
+
+Honest scope: defense in depth, not CSRF prevention — the Bearer-token API already mitigates classic CSRF structurally (no cookies anywhere, and browsers do not attach the Authorization header cross-site). The check reads the DECLARED Origin header only: a client that controls its own headers can always lie by omission, which is exactly why the Bearer token remains the real boundary. No CSRF tokens (meaningless for a header-token API), no Referer/Sec-Fetch-Site reliance. Behind a proxy that forwards neither Host nor X-Forwarded-Host, a legitimate browser request is refused (fail closed with the named error, never a silent drop — the operator's fix is forwarding the header or listing the origin in `NOVA_ALLOWED_ORIGINS`).
