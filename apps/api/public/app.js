@@ -115,6 +115,12 @@ const I18N = {
     deleteTrigger: 'حذف المشغِّل',
     eventFileUploaded: 'رفع ملف', eventCommitCreated: 'إنشاء لقطة git', eventAnalysisCompleted: 'اكتمال تحليل', eventTestsCompleted: 'اكتمال اختبارات', eventReviewCompleted: 'اكتمال مراجعة',
     triggeredBy: 'أطلقه',
+    schedules: 'الجدولة الزمنية', schedulesHint: 'يربط جدولٌ مساراً بفاصل زمني ثابت، فيطلق المسار تلقائياً عند حلول موعده — تنفيذاً متزامناً داخل نبضة المجرِّح التي تجتاز الجداول المستحقة (مؤقّت داخل عملية الخادم كل دقيقة، أو نقطة /api/scheduler/tick يدوية). لا تعويض عن نوافذ فائتة، والمحاولة الفاشلة تدوَّن ويتقدم الجدول رغمها (محاولة واحدة لكل فاصل). جدولٌ واحد لكل مسار، ومسار مشترط للموافقة يبقى منتظراً — الجدولة لا تستطيع الموافقة.',
+    scheduleWorkflow: 'المسار المستهدف', scheduleInterval: 'الفاصل الزمني', createSchedule: 'إنشاء جدولة', creatingSchedule: 'جارٍ الإنشاء…',
+    noSchedules: 'لا جدولة بعد. اختر مساراً وفاصلاً زمنياً ثم أنشئ الجدولة.',
+    deleteSchedule: 'حذف الجدولة',
+    interval5m: 'كل 5 دقائق', interval15m: 'كل 15 دقيقة', interval30m: 'كل 30 دقيقة', interval1h: 'كل ساعة', interval6h: 'كل 6 ساعات', interval12h: 'كل 12 ساعة', interval1d: 'يومياً',
+    scheduleBadge: 'جدولة زمنية', nextRun: 'التشغيل القادم', lastRun: 'آخر تشغيل', neverRun: 'لم يُشغَّل بعد',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -212,6 +218,12 @@ const I18N = {
     deleteTrigger: 'Delete trigger',
     eventFileUploaded: 'file uploaded', eventCommitCreated: 'git commit created', eventAnalysisCompleted: 'analysis completed', eventTestsCompleted: 'tests completed', eventReviewCompleted: 'review completed',
     triggeredBy: 'fired by',
+    schedules: 'Schedules', schedulesHint: 'A schedule binds a workflow to a fixed interval and the workflow runs automatically when its time comes — synchronously inside the sweep that finds it due (an in-process 1-minute server timer, or the manual /api/scheduler/tick). No catch-up for missed windows, and a failed attempt is audited while the schedule still advances (one attempt per interval). One schedule per workflow; a gated workflow stays pending_approval — schedules cannot approve.',
+    scheduleWorkflow: 'Target workflow', scheduleInterval: 'Interval', createSchedule: 'Create schedule', creatingSchedule: 'Creating…',
+    noSchedules: 'No schedules yet. Pick a workflow and an interval, then create the schedule.',
+    deleteSchedule: 'Delete schedule',
+    interval5m: 'every 5 minutes', interval15m: 'every 15 minutes', interval30m: 'every 30 minutes', interval1h: 'hourly', interval6h: 'every 6 hours', interval12h: 'every 12 hours', interval1d: 'daily',
+    scheduleBadge: 'schedule', nextRun: 'next run', lastRun: 'last run', neverRun: 'never ran yet',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -250,6 +262,8 @@ const state = {
   workflowDraft: { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] },
   triggers: [],
   triggerDraft: { workflowId: '', event: 'file_uploaded' },
+  schedules: [],
+  scheduleDraft: { workflowId: '', intervalMinutes: 60 },
   messages: [],
   conversationId: null,
   conversations: [],
@@ -843,6 +857,11 @@ async function tabContentHtml() {
       const TOOL_LABELS = { analysis: t('toolAnalysis'), tests: t('toolTests'), review: t('toolReview'), code: t('toolCode'), chat: t('toolChat') };
       const EVENT_LABELS = { file_uploaded: t('eventFileUploaded'), commit_created: t('eventCommitCreated'), analysis_completed: t('eventAnalysisCompleted'), tests_completed: t('eventTestsCompleted'), review_completed: t('eventReviewCompleted') };
       const TRIGGER_EVENT_KEYS = ['file_uploaded', 'commit_created', 'analysis_completed', 'tests_completed', 'review_completed'];
+      const INTERVAL_OPTIONS = [
+        { value: 5, key: 'interval5m' }, { value: 15, key: 'interval15m' }, { value: 30, key: 'interval30m' },
+        { value: 60, key: 'interval1h' }, { value: 360, key: 'interval6h' }, { value: 720, key: 'interval12h' },
+        { value: 1440, key: 'interval1d' },
+      ];
       const runStatusLabel = (s) => s === 'pending_approval' ? t('runStatusPending')
         : s === 'running' ? t('runStatusRunning')
         : s === 'completed' ? t('runStatusCompleted')
@@ -854,6 +873,7 @@ async function tabContentHtml() {
       const wf = state.workflowDraft;
       await loadWorkflows();
       await loadTriggers();
+      await loadSchedules();
       const stepFields = (step, idx) => {
         const inputId = (f) => `wf-step-${idx}-${f}`;
         const val = (f) => esc(String(step.input[f] ?? ''));
@@ -928,7 +948,7 @@ async function tabContentHtml() {
           <button class="btn btn-sm btn-primary" data-wf-approve-run="${rd.run.id}">${t('runApprove')}</button>
           <button class="btn btn-sm btn-danger" data-wf-reject-run="${rd.run.id}">${t('runReject')}</button>
         </div>` : ''}
-        ${rd.run.triggered_by ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">⚡ ${t('triggeredBy')}: ${EVENT_LABELS[rd.run.triggered_by] || rd.run.triggered_by}</div>` : ''}
+        ${rd.run.triggered_by ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${rd.run.triggered_by === 'schedule' ? '⏰' : '⚡'} ${t('triggeredBy')}: ${rd.run.triggered_by === 'schedule' ? t('scheduleBadge') : (EVENT_LABELS[rd.run.triggered_by] || rd.run.triggered_by)}</div>` : ''}
         ${rd.run.reason ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('runReason')}: ${esc(rd.run.reason)}</div>` : ''}
         ${rd.steps.length ? `<h4>${t('runSteps')}</h4>
           ${rd.steps.map((s) => `
@@ -958,6 +978,29 @@ async function tabContentHtml() {
             </div>
             <div><button class="btn btn-sm btn-danger" data-delete-trigger="${tr.id}">${t('deleteTrigger')}</button></div>
           </div>`).join('')}
+        <h4 style="margin-top:16px">${t('schedules')}</h4>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('schedulesHint')}</div>
+        <div class="chat-input-row" style="flex-wrap:wrap">
+          <select class="input" id="schedule-workflow" style="max-width:220px">
+            <option value="">${t('scheduleWorkflow')}</option>
+            ${state.workflows.map((w) => `<option value="${w.id}" ${String(state.scheduleDraft.workflowId) === String(w.id) ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
+          </select>
+          <select class="input" id="schedule-interval" style="max-width:200px">
+            ${INTERVAL_OPTIONS.map((o) => `<option value="${o.value}" ${Number(state.scheduleDraft.intervalMinutes) === o.value ? 'selected' : ''}>${t(o.key)}</option>`).join('')}
+          </select>
+          <button class="btn btn-primary" id="create-schedule-btn">${t('createSchedule')}</button>
+        </div>
+        ${state.schedules.length === 0 ? `<div class="empty-state">${t('noSchedules')}</div>` : state.schedules.map((s) => {
+          const intervalLabel = t((INTERVAL_OPTIONS.find((o) => o.value === s.interval_minutes) || { key: 'interval1h' }).key);
+          return `
+          <div class="file-row">
+            <div><span class="badge">⏰ ${intervalLabel}</span>
+              <strong>${esc(s.workflow_name || ('#' + s.workflow_id))}</strong>
+              <div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('nextRun')}: ${esc(s.next_run_at)} · ${t('lastRun')}: ${s.last_run_at ? esc(s.last_run_at) : t('neverRun')}</div>
+            </div>
+            <div><button class="btn btn-sm btn-danger" data-delete-schedule="${s.id}">${t('deleteSchedule')}</button></div>
+          </div>`;
+        }).join('')}
       </div>`;
     }
     case 'files': {
@@ -1161,6 +1204,8 @@ async function openProject(id) {
   state.workflowDraft = { name: '', description: '', maxCredits: 1, requireApproval: false, steps: [] };
   state.triggers = [];
   state.triggerDraft = { workflowId: '', event: 'file_uploaded' };
+  state.schedules = [];
+  state.scheduleDraft = { workflowId: '', intervalMinutes: 60 };
   await loadConversations();
   render();
 }
@@ -1768,6 +1813,45 @@ async function deleteTriggerAction(id) {
   }
 }
 
+/* ---------- scheduled tasks (Phase 6, tranche 4) ---------- */
+
+async function loadSchedules() {
+  if (!state.project) return;
+  const data = await API.get(`/api/projects/${state.project.id}/schedules`);
+  state.schedules = data.schedules || [];
+}
+
+async function createScheduleAction() {
+  const btn = document.getElementById('create-schedule-btn');
+  if (!state.project) { toast(t('toastError')); return; }
+  const workflowId = Number(state.scheduleDraft.workflowId);
+  if (!workflowId) { toast(t('scheduleWorkflow')); return; }
+  if (btn) { btn.disabled = true; btn.textContent = t('creatingSchedule'); }
+  try {
+    await API.post(`/api/projects/${state.project.id}/schedules`, {
+      workflowId,
+      intervalMinutes: Number(state.scheduleDraft.intervalMinutes) || 60,
+    });
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('createSchedule'); }
+    render();
+  }
+}
+
+async function deleteScheduleAction(id) {
+  try {
+    await API.del(`/api/projects/${state.project.id}/schedules/${id}`);
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    render();
+  }
+}
+
 async function viewReview(id) {
   try {
     const data = await API.get(`/api/artifacts/${id}`);
@@ -2108,6 +2192,13 @@ function wireApp() {
   const createTriggerBtn = document.getElementById('create-trigger-btn');
   if (createTriggerBtn) createTriggerBtn.onclick = createTriggerAction;
   document.querySelectorAll('[data-delete-trigger]').forEach((b) => { b.onclick = () => deleteTriggerAction(Number(b.dataset.deleteTrigger)); });
+  const scheduleWorkflowSel = document.getElementById('schedule-workflow');
+  if (scheduleWorkflowSel) scheduleWorkflowSel.onchange = () => { state.scheduleDraft.workflowId = scheduleWorkflowSel.value; };
+  const scheduleIntervalSel = document.getElementById('schedule-interval');
+  if (scheduleIntervalSel) scheduleIntervalSel.onchange = () => { state.scheduleDraft.intervalMinutes = Number(scheduleIntervalSel.value); };
+  const createScheduleBtn = document.getElementById('create-schedule-btn');
+  if (createScheduleBtn) createScheduleBtn.onclick = createScheduleAction;
+  document.querySelectorAll('[data-delete-schedule]').forEach((b) => { b.onclick = () => deleteScheduleAction(Number(b.dataset.deleteSchedule)); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

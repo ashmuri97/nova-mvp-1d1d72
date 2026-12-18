@@ -8,6 +8,7 @@ import { openPostgresStore } from './store/postgres.js';
 import { createDefaultGateway } from './gateway/registry.js';
 import { createDefaultImageGateway } from './gateway/image-registry.js';
 import { buildRouter } from './routes/routes.js';
+import { startSchedulerTimer } from './workflows/schedules.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -127,6 +128,10 @@ function startListening(port: number, remainingRetries: number): void {
     const actualPort = addr && typeof addr === 'object' ? addr.port : port;
     console.log(`NOVA AI STUDIO API listening on http://${HOST}:${actualPort}`);
     console.log(`Model gateway: ${gateway.listDescriptors().map((m) => `${m.id}${m.enabled ? '' : ' (disabled)'}`).join(', ')}`);
+    // Scheduled tasks: an in-process 1-minute sweep fires due schedules.
+    // It lives and dies with this process — while the server is down,
+    // nothing fires, and missed windows are never backfilled.
+    startSchedulerTimer(db, gateway);
   });
 }
 

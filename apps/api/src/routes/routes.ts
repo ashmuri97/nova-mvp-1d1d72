@@ -29,6 +29,9 @@ import {
 import {
   createWorkflowTrigger, listProjectTriggers, deleteWorkflowTrigger, dispatchProjectEvent,
 } from '../workflows/triggers.js';
+import {
+  createWorkflowSchedule, listProjectSchedules, deleteWorkflowSchedule, runDueSchedules,
+} from '../workflows/schedules.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -830,6 +833,47 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     if (!triggers.some((tr) => tr.id === triggerId)) throw new HttpError(404, 'Trigger not found');
     await deleteWorkflowTrigger(db, user.id, triggerId);
     return { ok: true };
+  });
+
+  // ---------- Agents & Automation: scheduled tasks (Phase 6, tranche 4) ----------
+  // A schedule binds a workflow to a fixed interval and the sweep fires
+  // every due schedule — synchronously inside the tick, in the spirit of
+  // the rest of NOVA (no background queue exists). The server starts an
+  // in-process 1-minute timer when it listens; the manual tick route runs
+  // the same sweep and only ever fires schedules that are ALREADY due —
+  // no user can make anything run early. A scheduled run records
+  // triggered_by = 'schedule', the workflow's budget and approval gate
+  // apply unchanged (the schedule cannot approve), and a failed fire is
+  // audited and still advances (one attempt per interval, no catch-up).
+  router.get('/api/projects/:id/schedules', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    return { schedules: await listProjectSchedules(db, project.id) };
+  });
+
+  router.post('/api/projects/:id/schedules', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const b = ctx.body as { workflowId?: unknown; intervalMinutes?: unknown };
+    return { schedule: await createWorkflowSchedule(db, user.id, project.id, b) };
+  });
+
+  router.delete('/api/projects/:id/schedules/:scheduleId', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const scheduleId = Number(ctx.params.scheduleId);
+    const schedules = await listProjectSchedules(db, project.id);
+    if (!schedules.some((s) => s.id === scheduleId)) throw new HttpError(404, 'Schedule not found');
+    await deleteWorkflowSchedule(db, user.id, scheduleId);
+    return { ok: true };
+  });
+
+  // Manual sweep: fires schedules whose next_run_at has already passed —
+  // exactly what the server's own timer does on its next tick, nothing
+  // more. Any authenticated user may kick it; it never fires early.
+  router.post('/api/scheduler/tick', async (ctx) => {
+    await withAuth(ctx);
+    return { tick: await runDueSchedules(db, gateway) };
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------
