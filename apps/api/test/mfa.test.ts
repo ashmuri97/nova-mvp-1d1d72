@@ -93,10 +93,11 @@ test('verification accepts exactly ±1 step, refuses garbage, and never accepts 
 test('migration 12 adds the MFA columns and the challenge table, and the ledger records it', async () => {
   const db = openDatabase(':memory:');
   const status = await migrationStatus(db);
-  const last = status.applied[status.applied.length - 1];
-  assert.equal(last.version, MIGRATIONS[MIGRATIONS.length - 1].version);
-  assert.equal(last.version, 12);
-  assert.equal(last.name, 'mfa-totp');
+  const applied12 = status.applied.find((m) => m.version === 12);
+  assert.ok(applied12, 'migration 12 is applied');
+  assert.equal(applied12.name, 'mfa-totp');
+  // The ledger stays ordered and complete (13 = rbac-teams lands after this).
+  assert.equal(status.latest, MIGRATIONS[MIGRATIONS.length - 1].version);
   assert.equal(status.upToDate, true);
 
   const userCols = (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name);

@@ -9,7 +9,7 @@ import { ModelGateway } from '../gateway/registry.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import {
   createArtifactFromMessage, listArtifacts, getArtifact, addArtifactVersion,
-  getVersionContent, deleteArtifact,
+  getVersionContentReadable, deleteArtifact,
 } from '../artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../search/search.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng, editProjectImage } from '../creative/images.js';
@@ -50,6 +50,11 @@ import { exportPdf } from '../exports/pdf.js';
 import { renderDeckPdf } from '../exports/deck.js';
 import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userSpend, projectSpend } from '../budget.js';
 import { enforceRateLimit, clientIp } from '../ratelimit.js';
+import { setUserRole } from '../rbac.js';
+import {
+  createTeam, listTeams, teamDetail, addTeamMember, removeTeamMember, leaveTeam, deleteTeam,
+  shareProject, unshareProject, projectAccess,
+} from '../teams.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
 
@@ -278,7 +283,16 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
 
   router.get('/api/projects/:id', async (ctx) => {
     const user = await withAuth(ctx);
-    return getProject(ctx, user.id);
+    // RBAC/teams (tranche 4): the owner AND members of a team the project is
+    // shared with can read the project. The access level rides the response
+    // so the client can render members read-only; every mutation keeps its
+    // strict owner check (getProject).
+    const id = Number(ctx.params.id);
+    const access = await projectAccess(db, user.id, id);
+    if (!access) throw new HttpError(404, 'Project not found');
+    const project = await db.get<ProjectRecord>('SELECT * FROM projects WHERE id = ?', [id]);
+    if (!project) throw new HttpError(404, 'Project not found');
+    return { ...project, access };
   });
 
   router.patch('/api/projects/:id', async (ctx) => {
@@ -543,8 +557,12 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
 
   router.get('/api/projects/:id/artifacts', async (ctx) => {
     const user = await withAuth(ctx);
-    const project = await getProject(ctx, user.id);
-    return { artifacts: await listArtifacts(db, project.id) };
+    // Readable by members too (see GET /api/projects/:id): shared members see
+    // the artifact list and can download; they cannot create or mutate.
+    const id = Number(ctx.params.id);
+    const access = await projectAccess(db, user.id, id);
+    if (!access) throw new HttpError(404, 'Project not found');
+    return { access, artifacts: await listArtifacts(db, id) };
   });
 
   router.get('/api/artifacts/:id', async (ctx) => {
@@ -1060,7 +1078,7 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   router.get('/api/artifacts/:id/download', async (ctx) => {
     const user = await withAuth(ctx);
     const version = ctx.query.get('version') !== null ? Number(ctx.query.get('version')) : undefined;
-    const { artifact, content } = await getVersionContent(db, user.id, Number(ctx.params.id), version);
+    const { artifact, content } = await getVersionContentReadable(db, user.id, Number(ctx.params.id), version);
     sendDownload(ctx, Buffer.from(content, 'utf8'), 'text/markdown; charset=utf-8', `${sanitizeName(artifact.name)}.md`);
   });
 
@@ -1069,7 +1087,7 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const format = (ctx.params.format ?? '').toLowerCase();
     if (!['md', 'docx', 'pdf', 'xlsx'].includes(format)) throw new HttpError(400, 'Unsupported export format');
     const version = ctx.query.get('version') !== null ? Number(ctx.query.get('version')) : undefined;
-    const { artifact, content } = await getVersionContent(db, user.id, Number(ctx.params.id), version);
+    const { artifact, content } = await getVersionContentReadable(db, user.id, Number(ctx.params.id), version);
     const base = sanitizeName(artifact.name);
     if (format === 'md') {
       sendDownload(ctx, Buffer.from(content, 'utf8'), 'text/markdown; charset=utf-8', `${base}.md`);
@@ -1145,6 +1163,70 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     await requireAdmin(db, user.id);
     const page = parseAdminPage(ctx.query.get('limit'), ctx.query.get('offset'));
     return { errors: await adminErrors(db, page) };
+  });
+
+  // ---------- role management (Phase 7, tranche 4 — RBAC) ----------
+  // The audited path that replaces ADR-021's documented direct SQL UPDATE.
+  // The console itself stays read-only (ADR-021); this is the one mutation.
+  router.post('/api/admin/users/:id/role', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    const b = ctx.body as { role?: string };
+    return setUserRole(db, user.id, Number(ctx.params.id), b.role ?? '');
+  });
+
+  // ---------- teams (Phase 7, tranche 4 — read-only project sharing) ----------
+  router.post('/api/teams', async (ctx) => {
+    const user = await withAuth(ctx);
+    const b = ctx.body as { name?: string; description?: string };
+    return createTeam(db, user.id, b.name ?? '', b.description ?? '');
+  });
+
+  router.get('/api/teams', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { teams: await listTeams(db, user.id) };
+  });
+
+  router.get('/api/teams/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    return teamDetail(db, user.id, Number(ctx.params.id));
+  });
+
+  router.post('/api/teams/:id/members', async (ctx) => {
+    const user = await withAuth(ctx);
+    const b = ctx.body as { email?: string };
+    return addTeamMember(db, user.id, Number(ctx.params.id), b.email ?? '');
+  });
+
+  router.delete('/api/teams/:id/members/:userId', async (ctx) => {
+    const user = await withAuth(ctx);
+    return removeTeamMember(db, user.id, Number(ctx.params.id), Number(ctx.params.userId));
+  });
+
+  router.post('/api/teams/:id/leave', async (ctx) => {
+    const user = await withAuth(ctx);
+    return leaveTeam(db, user.id, Number(ctx.params.id));
+  });
+
+  router.delete('/api/teams/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    return deleteTeam(db, user.id, Number(ctx.params.id));
+  });
+
+  // Sharing is owner-granted: the actor must own the project AND belong to
+  // the team (enforced in teams.ts). Shares are read-only by construction —
+  // no shared path mutates anything.
+  router.post('/api/projects/:id/shares', async (ctx) => {
+    const user = await withAuth(ctx);
+    const b = ctx.body as { teamId?: number };
+    const teamId = Number(b.teamId);
+    if (!Number.isFinite(teamId) || teamId < 1) throw new HttpError(400, 'teamId must be a positive number');
+    return shareProject(db, user.id, Number(ctx.params.id), teamId);
+  });
+
+  router.delete('/api/projects/:id/shares/:teamId', async (ctx) => {
+    const user = await withAuth(ctx);
+    return unshareProject(db, user.id, Number(ctx.params.id), Number(ctx.params.teamId));
   });
 
   return router;

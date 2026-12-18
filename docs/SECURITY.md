@@ -29,7 +29,7 @@
 
 ## Not yet implemented (planned)
 
-MFA, RBAC beyond the user/role column, rate limiting, CSRF (Bearer-token API mitigates for now; required before cookie auth), malware scanning of uploads, encryption-at-rest configuration, backup/restore automation, dependency scanning in CI beyond npm audit. See ROADMAP Phase "Quality & Security".
+CSRF (Bearer-token API mitigates for now; required before cookie auth), malware scanning of uploads, encryption-at-rest configuration (MFA/TOTP secrets and OAuth tokens are stored as-is), backup/restore automation, dependency scanning in CI beyond npm audit. Landed already (Phase 7): in-memory rate limiting (tranche 2), TOTP multi-factor authentication (tranche 3), and audited role management with the last-administrator guard plus single-tenant teams with read-only project sharing (tranche 4). See ROADMAP Phase "Quality & Security".
 
 ## Reporting
 
