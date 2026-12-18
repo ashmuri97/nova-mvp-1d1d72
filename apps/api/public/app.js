@@ -135,7 +135,7 @@ const I18N = {
     authorize: 'تفويض', authorizing: 'جارٍ إنشاء الرابط…', revokeIntegration: 'إلغاء الربط',
     connectedBadge: 'مرتبط', pendingBadge: 'بانتظار التفويض', notConfigured: 'غير مُهيَّأ',
     openAuthorization: 'افتح رابط التفويض لإكمال الربط (الربط يكتمل في الخادم عند عودة المزوّد برمز التفويض)',
-    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. التعديلات: إدارة الأدوار (شريحة 4) مع سجل تدقيق لكل تغيير ولا يمكن تنزيل آخر مدير أبداً، وتعديل الرصيد وتعيين الخطط (شريحة 5): التعديل يستلزم سبباً ولا يمكن أن يجعل الرصيد سالباً، وتعيين خطة يمنح شهرها الأول فوراً ويتجدد آلياً كل 30 يوماً، والنسخ الاحتياطي (شريحة 6): إنشاء واستعادة وحذف مدقَّقة، والاستعادة لقطة كاملة تحل محل كل البيانات.',
+    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة)، وحالة المخطط، ومقاييس المراقبة (شريحة 7: عدّادات من الذاكرة وآخر الطلبات وآخر أخطاء الخادم غير المعالجة — تُمحى بإعادة التشغيل). التعديلات: إدارة الأدوار (شريحة 4) مع سجل تدقيق لكل تغيير ولا يمكن تنزيل آخر مدير أبداً، وتعديل الرصيد وتعيين الخطط (شريحة 5): التعديل يستلزم سبباً ولا يمكن أن يجعل الرصيد سالباً، وتعيين خطة يمنح شهرها الأول فوراً ويتجدد آلياً كل 30 يوماً، والنسخ الاحتياطي (شريحة 6): إنشاء واستعادة وحذف مدقَّقة، والاستعادة لقطة كاملة تحل محل كل البيانات.',
     adminUsers: 'المستخدمون', adminErrors: 'الأعطال المسجَّلة', totalUsers: 'المستخدمون', adminsCount: 'المديرون',
     totalProjects: 'المشاريع', platformSpend: 'إجمالي التكلفة (رصيد)', failedRuns: 'مسارات فاشلة', scheduleFailures: 'إشعالات جدولة فاشلة',
     lastActivity: 'آخر نشاط', noErrors: 'لا أعطال مسجَّلة', adminBadge: 'مدير', schemaUpToDate: 'المخطط محدَّث', schemaPending: 'مخططات معلَّقة',
@@ -156,6 +156,10 @@ const I18N = {
     tablesLabel: 'الجداول', rowsLabel: 'الصفوف', sizeLabel: 'الحجم',
     restoreBackup: 'استعادة', confirmRestore: 'استعادة هذه النسخة؟ ستحل محل كل البيانات الحالية (أعمدة الإدارة قد تُسجَّل خروجك إن كانت جلستك أحدث من النسخة).', toastBackupRestored: 'تمت الاستعادة',
     deleteBackup: 'حذف', confirmDeleteBackup: 'حذف هذه النسخة الاحتياطية وملفها من القرص؟', toastBackupDeleted: 'تم حذف النسخة', toastBackupCreated: 'تم إنشاء النسخة', toastBackupFailed: 'فشل إنشاء النسخة',
+    observability: 'المراقبة', observabilityHint: 'مقاييس حية من ذاكرة العملية فقط: عدّادات الطلبات حسب فئة الحالة، ومدة التشغيل، والذاكرة، وآخر 200 طلب، وآخر 50 خطأ خادم غير معالج. تُمحى كلها بإعادة تشغيل الخادم، ولا توجد تصديرة خارجية ولا نسبة طلب إلى مستخدم.',
+    uptimeLabel: 'مدة التشغيل', totalRequests: 'إجمالي الطلبات', inFlightLabel: 'طلبات جارية', memoryUsage: 'الذاكرة (RSS)',
+    recentRequests: 'أحدث الطلبات', noRecentRequests: 'لا طلبات بعد', serverErrorsLabel: 'أخطاء الخادم غير المعالجة', noServerErrors: 'لا أخطاء خادم غير معالجة',
+    methodLabel: 'الطريقة', pathLabel: 'المسار', statusLabel: 'الحالة', durationLabel: 'المدة (مللي ثانية)',
     sharedProjects: 'المشاريع المشتركة', noSharedProjects: 'لا مشاريع مشتركة مع هذا الفريق.', projectOwner: 'المالك',
     viewShared: 'عرض', unshare: 'إلغاء المشاركة', shareProject: 'شارك مشروعك', shareBtn: 'مشاركة', shareHint: 'المشاركة قراءة فقط، وتتطلب أن تكون مالك المشروع وعضواً في الفريق.',
     readOnlyBadge: 'قراءة فقط', status: 'الحالة',
@@ -276,7 +280,7 @@ const I18N = {
     authorize: 'Authorize', authorizing: 'Building the link…', revokeIntegration: 'Revoke',
     connectedBadge: 'connected', pendingBadge: 'pending authorization', notConfigured: 'not configured',
     openAuthorization: 'Open the authorization link to finish connecting (the connection completes server-side when the provider redirects back with the code)',
-    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. Its mutations: role management (tranche 4, every change audited, the last administrator can never be demoted) plus credit adjustment and plan assignment (tranche 5) — an adjustment requires a reason and can never leave a negative balance, and assigning a plan grants its first month immediately and renews every 30 days — and backups (tranche 6): audited create, restore and delete, where restore is an exact snapshot that replaces all data.',
+    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires), the schema state, and the observability metrics (tranche 7: in-memory counters, recent requests and unhandled server errors — wiped by a restart). Its mutations: role management (tranche 4, every change audited, the last administrator can never be demoted) plus credit adjustment and plan assignment (tranche 5) — an adjustment requires a reason and can never leave a negative balance, and assigning a plan grants its first month immediately and renews every 30 days — and backups (tranche 6): audited create, restore and delete, where restore is an exact snapshot that replaces all data.',
     adminUsers: 'Users', adminErrors: 'Recorded failures', totalUsers: 'Users', adminsCount: 'Admins',
     totalProjects: 'Projects', platformSpend: 'Total spend (credits)', failedRuns: 'Failed runs', scheduleFailures: 'Failed schedule fires',
     lastActivity: 'Last activity', noErrors: 'No recorded failures', adminBadge: 'admin', schemaUpToDate: 'Schema up to date', schemaPending: 'Pending migrations',
@@ -297,6 +301,10 @@ const I18N = {
     tablesLabel: 'Tables', rowsLabel: 'Rows', sizeLabel: 'Size',
     restoreBackup: 'Restore', confirmRestore: 'Restore this backup? It replaces ALL current data (you may be logged out if your session is newer than the snapshot).', toastBackupRestored: 'Backup restored',
     deleteBackup: 'Delete', confirmDeleteBackup: 'Delete this backup and its file from disk?', toastBackupDeleted: 'Backup deleted', toastBackupCreated: 'Backup created', toastBackupFailed: 'Backup creation failed',
+    observability: 'Observability', observabilityHint: 'Live metrics from process memory only: request counters by status class, uptime, memory, the last 200 requests and the last 50 unhandled server errors. A restart wipes everything; there is no external export and no per-user attribution.',
+    uptimeLabel: 'Uptime', totalRequests: 'Total requests', inFlightLabel: 'In-flight', memoryUsage: 'Memory (RSS)',
+    recentRequests: 'Recent requests', noRecentRequests: 'No requests yet', serverErrorsLabel: 'Unhandled server errors', noServerErrors: 'No unhandled server errors',
+    methodLabel: 'Method', pathLabel: 'Path', statusLabel: 'Status', durationLabel: 'Duration (ms)',
     sharedProjects: 'Shared projects', noSharedProjects: 'No projects shared with this team.', projectOwner: 'Owner',
     viewShared: 'View', unshare: 'Unshare', shareProject: 'Share your project', shareBtn: 'Share', shareHint: 'Sharing is read-only and requires owning the project and belonging to the team.',
     readOnlyBadge: 'read-only', status: 'Status',
@@ -655,6 +663,9 @@ function adminHtml() {
     <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:8px">${t('backupsHint')}</div>
     <button class="btn btn-sm" id="admin-backup-create">${t('createBackup')}</button>
     <div id="admin-backups" style="margin-top:10px"></div>
+    <h3 style="margin-top:24px">${t('observability')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:8px">${t('observabilityHint')}</div>
+    <div id="admin-metrics"></div>
     <h3 style="margin-top:24px">${t('adminErrors')}</h3>
     <div id="admin-errors"></div>
   </div>`;
@@ -2526,14 +2537,16 @@ async function loadAdmin() {
   const usersEl = document.getElementById('admin-users');
   const errorsEl = document.getElementById('admin-errors');
   const backupsEl = document.getElementById('admin-backups');
+  const metricsEl = document.getElementById('admin-metrics');
   if (!overviewEl) return;
   try {
-    const [overview, usersRes, errorsRes, plansRes, backupsRes] = await Promise.all([
+    const [overview, usersRes, errorsRes, plansRes, backupsRes, metricsRes] = await Promise.all([
       API.get('/api/admin/overview'),
       API.get('/api/admin/users'),
       API.get('/api/admin/errors'),
       API.get('/api/plans'),
       API.get('/api/admin/backups'),
+      API.get('/api/admin/metrics'),
     ]);
     const plans = plansRes.plans || [];
     const backups = backupsRes.backups || [];
@@ -2678,6 +2691,41 @@ async function loadAdmin() {
           } catch (err) { toast(err.message || t('toastError')); }
         };
       });
+    }
+    // Tranche 7: the in-memory observability metrics — counters, uptime,
+    // memory, the recent request ring and the unhandled-error ring. Read
+    // only; a restart is the only reset.
+    if (metricsEl) {
+      const m = metricsRes;
+      const up = Math.max(0, Math.floor(Number(m.uptimeSeconds) || 0));
+      const uptime = `${Math.floor(up / 3600)}h ${String(Math.floor((up % 3600) / 60)).padStart(2, '0')}m`;
+      metricsEl.innerHTML = `
+      <div class="stat-cards">
+        <div class="stat-card"><div class="value">${uptime}</div><div class="label">${t('uptimeLabel')}</div></div>
+        <div class="stat-card"><div class="value">${m.requests.total}</div><div class="label">${t('totalRequests')}</div></div>
+        <div class="stat-card"><div class="value">${m.requests.inFlight}</div><div class="label">${t('inFlightLabel')}</div></div>
+        <div class="stat-card"><div class="value">${m.requests.status4xx}</div><div class="label">4xx</div></div>
+        <div class="stat-card"><div class="value">${m.requests.status5xx}</div><div class="label">5xx</div></div>
+        <div class="stat-card"><div class="value">${Number(m.memory.rssMB).toFixed(1)} MB</div><div class="label">${t('memoryUsage')}</div></div>
+      </div>
+      <h4 style="margin-top:14px">${t('serverErrorsLabel')}</h4>
+      ${(m.serverErrors || []).length === 0 ? `<div class="empty-state">${t('noServerErrors')}</div>` : `
+      <table class="data">
+        <thead><tr><th>${t('dateLabel')}</th><th>${t('methodLabel')}</th><th>${t('pathLabel')}</th><th>${t('reasonLabel')}</th></tr></thead>
+        <tbody>${m.serverErrors.map((e) => `
+          <tr><td>${esc(String(e.ts).slice(0, 19).replace('T', ' '))}</td><td>${esc(e.method)}</td><td style="direction:ltr;unicode-bidi:embed">${esc(e.path)}</td><td style="color:var(--danger,var(--text-muted))">${esc(e.message)}</td></tr>`).join('')}
+        </tbody>
+      </table>`}
+      <h4 style="margin-top:14px">${t('recentRequests')}</h4>
+      ${(m.recentRequests || []).length === 0 ? `<div class="empty-state">${t('noRecentRequests')}</div>` : `
+      <table class="data">
+        <thead><tr><th>${t('methodLabel')}</th><th>${t('pathLabel')}</th><th>${t('statusLabel')}</th><th>${t('durationLabel')}</th><th>${t('dateLabel')}</th></tr></thead>
+        <tbody>${m.recentRequests.slice(0, 20).map((r) => `
+          <tr><td>${esc(r.method)}</td><td style="direction:ltr;unicode-bidi:embed">${esc(r.path)}</td>
+          <td>${r.status >= 500 ? `<span style="color:var(--danger,var(--text-muted))">${r.status}</span>` : r.status}</td>
+          <td>${r.durationMs}</td><td>${esc(String(r.ts).slice(0, 19).replace('T', ' '))}</td></tr>`).join('')}
+        </tbody>
+      </table>`}`;
     }
     const errors = errorsRes.errors || [];
     errorsEl.innerHTML = errors.length === 0 ? `<div class="empty-state">${t('noErrors')}</div>` : `

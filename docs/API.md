@@ -729,7 +729,7 @@ A READ-ONLY console for platform administrators. Every route below requires a se
 
 (admin session required) The platform's RECORDED failures, newest first, merged and `kind`-labeled: `agent_run` (agent runs with status `failed`), `workflow_run` (workflow runs with status `failed`) and `schedule_fire` (`schedule.fire` audit rows whose detail says the fire failed). Each row carries `kind`, `id`, `user_id`, `project_id` (null for schedule fires), `name` (the agent/workflow name), `reason` (the recorded reason or audit detail) and `created_at`. Same pagination caps as the users view.
 
-Honest limitations: the console itself stays a READ-ONLY view — its adjacent mutations are role management (`POST /api/admin/users/:id/role`, tranche 4 below) and the billing actions of tranche 5 (credit adjustment and plan assignment, see the billing section); there is still no suspension or deletion; "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); these routes sit on the shared per-user api rate-limit tier (tranche 2; no separate admin tier); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
+Honest limitations: the console itself stays a READ-ONLY view — its adjacent mutations are role management (`POST /api/admin/users/:id/role`, tranche 4 below) and the billing actions of tranche 5 (credit adjustment and plan assignment, see the billing section); there is still no suspension or deletion; "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT an application error log (the recorded-failures view predates observability; since tranche 7 an in-memory ring of UNHANDLED server errors exists too — see the observability section at the end; rejected/stopped/pending runs are deliberate states and never appear); these routes sit on the shared per-user api rate-limit tier (tranche 2; no separate admin tier); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
 
 ## Rate limiting — Phase 7 (tranche 2)
 
@@ -923,3 +923,33 @@ Opt-in and in-process, like the other sweeps: set `NOVA_BACKUP_INTERVAL_MIN` to 
 ### Honest limitations
 
 The dump files live on the SAME DISK as the database by default — no off-site replication, no encryption, no retention policy; copying the directory elsewhere is the operator's job, and a disk failure takes the database and its backups together. Restore replaces EVERYTHING, including sessions and audit history, so an admin restoring an older backup may log themselves out (their session postdates the snapshot) — that is inherent to a snapshot, not a bug. There is no size cap and no incremental/deduplicated storage: every dump scales with the database. The dump is one consistent transaction on SQLite (the synchronous driver); on Postgres the same code runs through the async pool, and like the rest of `PostgresStore` it is unit-tested against a fake pool only, never against a live server in CI. The backup's own audit row postdates its snapshot, so it does not survive restores of that backup. All backup routes sit on the shared per-user api rate-limit tier.
+
+## Observability — Phase 7 (tranche 7)
+
+The platform's own request metrics, in-memory and in-process, with no external dependencies and no pretense. `src/observability.ts` hooks into the server at the top of every HTTP request — API calls, static files and 404s alike — and settles each one on the response's `finish` or `close` event (whichever comes first; a settled guard makes double delivery harmless, and an aborted connection still settles the gauge). There is no migration: metrics are written on every request and persisting them would mean a database write per request, which this tranche deliberately avoids (the same trade-off the rate limiter makes).
+
+### GET /api/admin/metrics
+
+(admin session required; non-admins 403, anonymous 401) A point-in-time snapshot of the in-memory state:
+
+```json
+{
+  "startedAt": "2026-12-18T09:00:00.000Z",
+  "uptimeSeconds": 123.4,
+  "memory": { "rssMB": 87.3, "heapUsedMB": 21.4 },
+  "requests": { "total": 1520, "inFlight": 2, "status2xx": 1400, "status3xx": 0, "status4xx": 118, "status5xx": 2 },
+  "recentRequests": [{ "method": "GET", "path": "/api/health", "status": 200, "durationMs": 3, "ts": "..." }],
+  "serverErrors": [{ "ts": "...", "method": "POST", "path": "/api/...", "message": "..." }]
+}
+```
+
+- `requests.total` counts every settled request since process start, split by status class (`status2xx`/`status3xx`/`status4xx`/`status5xx`); `inFlight` is the live gauge (the metrics request itself is in flight while it is being served).
+- `recentRequests` is the ring of the 200 most recent requests, NEWEST first (method, path, status, durationMs, ts). The counter keeps everything; the ring keeps the tail.
+- `serverErrors` is the ring of the 50 most recent UNHANDLED errors — the non-HttpError 500s the server already logs to stderr — newest first. HttpError responses (4xx, 402, etc.) are the API's own honest answers and never appear. This supersedes the admin console's old "no general error log" gap, in memory only.
+- `startedAt` is module-load time (effectively when this API process booted), `uptimeSeconds` and `memory` come straight from `process`.
+
+The web client's admin page gained an observability section: stat cards (uptime, total requests, 4xx, 5xx, in-flight, RSS memory), the unhandled-server-errors table and the recent-requests table.
+
+### Honest limitations
+
+Everything is IN-MEMORY per process — a restart wipes every counter and ring; the metrics of multiple API processes are NOT merged. There is NO persistence (stated design: a request metric on every request must not become a database write), no external sink or export (no Prometheus endpoint, no OpenTelemetry, no log shipping — an admin reads the JSON or nothing does), no per-user attribution (authentication happens inside the route handlers, after observation begins — attributing a request would duplicate the auth lookup on every request), no request bodies or query strings (paths only), and no reset route (an admin cannot erase the truth; a restart is the only real reset). The route sits on the shared per-user api rate-limit tier like every other admin route.

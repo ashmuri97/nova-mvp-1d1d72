@@ -61,6 +61,7 @@ import {
 import {
   createBackup, listBackups, getBackupFile, restoreBackup, deleteBackup,
 } from '../backups.js';
+import { getMetrics } from '../observability.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
 
@@ -1313,6 +1314,22 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const user = await withAuth(ctx);
     await requireAdmin(db, user.id);
     return deleteBackup(db, user.id, Number(ctx.params.id));
+  });
+
+  // ---------- observability (Phase 7, tranche 7) ----------
+  // The platform's own request metrics, recorded in server.ts on EVERY
+  // request (API, static, 404) and read here by administrators only:
+  // counters by status class, an in-flight gauge, uptime and process memory,
+  // the 200 most recent requests and the 50 most recent unhandled server
+  // errors. Honest limits, stated: everything is in-memory per process — a
+  // restart wipes it — there is no user attribution (auth happens inside
+  // the handlers), no persistence and no external sink (no Prometheus /
+  // OpenTelemetry export), and this route sits on the shared per-user api
+  // rate-limit tier like every other admin route.
+  router.get('/api/admin/metrics', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return getMetrics();
   });
 
   return router;
