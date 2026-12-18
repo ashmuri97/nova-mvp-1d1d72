@@ -41,8 +41,10 @@ const S0 = Math.floor(T0 / 30_000);
 const stepMs = 30_000;
 const codeAt = (secret: string, step: number): string => totpCodeAt(secret, step);
 
-// Isolated backup dirs per test (createBackup reads NOVA_BACKUP_DIR).
-process.env.NOVA_BACKUP_DIR = join(mkdtempSync(join(tmpdir(), 'nova-enc-')), 'backups');
+// Isolated backup dir (createBackup reads NOVA_BACKUP_DIR; the typed const
+// keeps strict typecheck honest below).
+const ENC_BACKUP_DIR = join(mkdtempSync(join(tmpdir(), 'nova-enc-')), 'backups');
+process.env.NOVA_BACKUP_DIR = ENC_BACKUP_DIR;
 
 /** Always end with the key deleted: other tests in this process (and the
  *  honest default deployment) run with encryption OFF. */
@@ -187,7 +189,7 @@ test('a backup dump file is encrypted on disk; restore decrypts transparently an
   await registerUser(db, 'enc-backup@test.com', 'password-123', 'مستخدم النسخ');
 
   const meta = await createBackup(db, 'manual', null);
-  const file = join(process.env.NOVA_BACKUP_DIR, meta.fileName!);
+  const file = join(ENC_BACKUP_DIR, meta.fileName);
   assert.ok(existsSync(file), 'the dump file exists');
   const onDisk = readFileSync(file, 'utf8');
   assert.ok(onDisk.startsWith('enc:v1:'), 'the file on disk is the encrypted envelope');
