@@ -16,7 +16,7 @@
 | Path traversal | static handler normalizes and constrains to the public dir; unknown paths fall back to `index.html`; covered by a test |
 | Reconnaissance surface | no stack traces to clients; 500s are generic, details server-side only |
 | Audit trail | `audit_log` rows for registration and destructive actions |
-| Cost abuse | credits balance checked before paid operations; per-call usage records |
+| Cost abuse | credits balance checked before paid operations; per-call usage records; admin credit adjustments are audited, require a reason and can never leave a negative balance (tranche 5) |
 | Tool execution | tools run server-side only, scoped to the conversation's project; failures are reported back to the model (`{ok: false, error}`), never thrown to the client; the loop is capped at 3 rounds |
 | Schema changes | versioned migration registry only — never ad-hoc DDL; pending migrations apply transactionally and are recorded in the `schema_migrations` ledger (drift visible via `GET /api/health`) |
 

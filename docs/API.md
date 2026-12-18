@@ -729,7 +729,7 @@ A READ-ONLY console for platform administrators. Every route below requires a se
 
 (admin session required) The platform's RECORDED failures, newest first, merged and `kind`-labeled: `agent_run` (agent runs with status `failed`), `workflow_run` (workflow runs with status `failed`) and `schedule_fire` (`schedule.fire` audit rows whose detail says the fire failed). Each row carries `kind`, `id`, `user_id`, `project_id` (null for schedule fires), `name` (the agent/workflow name), `reason` (the recorded reason or audit detail) and `created_at`. Same pagination caps as the users view.
 
-Honest limitations: the console itself is a READ-ONLY view — its only mutation is role management (`POST /api/admin/users/:id/role`, tranche 4 below); there is still no suspension, deletion or credit adjustment; "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); these routes sit on the shared per-user api rate-limit tier (tranche 2; no separate admin tier); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
+Honest limitations: the console itself stays a READ-ONLY view — its adjacent mutations are role management (`POST /api/admin/users/:id/role`, tranche 4 below) and the billing actions of tranche 5 (credit adjustment and plan assignment, see the billing section); there is still no suspension or deletion; "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); these routes sit on the shared per-user api rate-limit tier (tranche 2; no separate admin tier); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
 
 ## Rate limiting — Phase 7 (tranche 2)
 
@@ -859,3 +859,35 @@ The web client gained a teams page (create team, members, share/unshare, a read-
 ### Honest limitations
 
 Two roles only — no third role, no per-permission grants, no per-route RBAC beyond owner/member/admin. A team has exactly ONE owner (the creator); ownership transfer is not built — the owner must delete the team or stay. Membership is by existing account only — no invitations, no signup links. Sharing is read-only and limited to the project view, its artifact list and artifact downloads/exports — no chat, no runs, no file contents; conversation-owned artifacts are never reachable through a share. Teams are single-tenant groups, NOT multi-tenant organizations: a team owns nothing, and the platform remains one deployment for everyone. Role changes and team routes sit on the shared per-user api rate-limit tier. The console's role management cannot demote the last administrator (a direct SQL UPDATE can — that is the operator's escape hatch, documented here rather than pretended away).
+
+## Billing: credits & plans — Phase 7 (tranche 5)
+
+The other side of a balance that already existed: spend accounting (`usage_events`, `GET /api/usage/summary`) and the hard credit limit (402 `Insufficient credits for this operation` in the orchestrator) have been real since Phase 1, and soft budgets warn since Phase 3. Tranche 5 adds what the money side lacked — a credit ledger, the audited admin adjustment path that closes ADR-021's documented "no credit adjustment" gap, and a seeded plan registry with admin-assigned subscriptions and an in-process renewal sweep. Migration 14 (`billing-plans`) creates `plans` (seeded: `free` 1000 and `pro` 10000 credits per month), `plan_subscriptions` (one row per user, keyed on the user) and `credit_events` (the grant ledger). There is NO payment processing anywhere: the plan price is display text, nothing is ever charged, no gateway, no webhooks, no invoices.
+
+### GET /api/plans
+
+(authenticated) The active plan registry, cheapest first: `[{ id, name, monthlyCredits, priceDisplay, isActive }]`. Display only — assignment is an admin action.
+
+### GET /api/me/credits
+
+(authenticated) The caller's own money view: `credits` (the live balance), `spent` (lifetime spend from `usage_events` — the unchanged spend record), `granted` (lifetime positive ledger deltas), `subscription` (`null` or `{ planId, planName, monthlyCredits, priceDisplay, renewedAt }`) and `events` (the newest 50 `credit_events` rows: `delta`, `kind` — `admin_adjustment` | `plan_grant` | `plan_renewal` — `reason`, `actorId`, `createdAt`). Honest note: the 1000-credit registration default predates the ledger and appears in neither `granted` nor `events`.
+
+### POST /api/admin/users/:id/credits
+
+(admin session required) `{ delta, reason }` — the audited credit adjustment. `delta` must be a finite non-zero number (400 otherwise), `reason` a non-empty string (400 otherwise), the user must exist (404), and the resulting balance can never be negative (409 `Adjustment would leave a negative balance` — credits are a hard currency, not a debt). Every accepted change writes a `credit_events` row and an audit row `user.credits_adjusted` (actor, from→to, reason) inside one transaction. Answers `{ id, email, credits, delta, reason }`.
+
+### POST /api/admin/users/:id/plan
+
+(admin session required) `{ planId }` — assigns (or changes) the user's plan. Unknown user or plan 404 (only active plans can be assigned); a non-integer `planId` 400. The FIRST month is granted immediately (a `plan_grant` ledger row, audited `user.plan_assigned`), and the next renewal is one fixed 30-day interval away; reassigning a plan regrants — an operator action, audited, exactly like a credit adjustment would be. Answers `{ userId, plan: { planId, planName, monthlyCredits, priceDisplay, renewedAt } }`.
+
+### DELETE /api/admin/users/:id/plan
+
+(admin session required) Cancels the user's subscription: the row is deleted, nothing is refunded, future renewals stop. Cancelling without a subscription answers 400. Audited as `user.plan_cancelled`.
+
+### The renewal sweep
+
+`billingTick` runs on the server's own in-process 1-minute timer (started when it listens, like the workflow scheduler's). Every due subscription grants its plan's monthly credits, writes a `plan_renewal` ledger row and a `billing.renewal` audit row in one transaction, and advances the renewal date by one interval. The interval is a FIXED 30 days (not calendar months), and there is NO catch-up: a renewal that is months overdue grants ONE interval and jumps to now + 30 days. While the process is down nothing renews; a failed renewal is audited and skipped, retrying at its NEXT interval; inactive plans are skipped untouched.
+
+### Honest limitations
+
+NO payment processing: nothing is ever charged, the plan prices are informational text, and no gateway/webhook/invoice exists. No self-service subscriptions — assignment is an operator action, which also means reassignment regrants (audited). The registration grant is not in the ledger (it predates it; direct SQL remains the operator's own path). Plans are seeded reference data — there is no plan management API, and the seeds live in migration 14. The renewal timer lives and dies with the API process, the interval is a fixed 30 days, and missed renewals are never backfilled (one grant at the next tick). All billing routes sit on the shared per-user api rate-limit tier.
