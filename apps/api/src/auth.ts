@@ -42,8 +42,20 @@ export async function registerUser(db: DataStore, email: string, password: strin
   if (exists) {
     throw new HttpError(409, 'Email already registered');
   }
+  // Admin bootstrap (Phase 7, tranche 1 — ADR-021): the FIRST user registered
+  // on an empty database becomes the platform's administrator. On a database
+  // that already has users nobody is promoted automatically (promoting an
+  // existing user is RBAC work, not this rule).
+  const count = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM users');
+  const role = Number(count?.n ?? 0) === 0 ? 'admin' : 'user';
   const result = await db
-    .insert('INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)', [normalized, hashPassword(password), name.trim()]);
+    .insert('INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?)', [normalized, hashPassword(password), name.trim(), role]);
+  if (role === 'admin') {
+    await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+      result.id, 'user.became_admin',
+      `user ${result.id} ("${normalized}") bootstrapped as the first administrator`,
+    ]);
+  }
   return getUserById(db, result.id);
 }
 

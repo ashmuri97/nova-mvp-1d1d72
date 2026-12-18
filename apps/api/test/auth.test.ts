@@ -16,7 +16,9 @@ test('register + login + authenticate round-trip', async () => {
   const db = openDatabase(':memory:');
   const user = await registerUser(db, 'User@Test.COM', 'strong-password', 'Test User');
   assert.equal(user.email, 'user@test.com');
-  assert.equal(user.role, 'user');
+  // Phase 7, tranche 1: the FIRST user on an empty database bootstraps as
+  // the platform's administrator (ADR-021) — no longer a plain 'user'.
+  assert.equal(user.role, 'admin');
 
   await assert.rejects(registerUser(db, 'user@test.com', 'another-password', 'Dup'), (e) => e instanceof HttpError && e.status === 409);
   await assert.rejects(registerUser(db, 'bad-email', 'strong-password', 'X'), (e) => e instanceof HttpError && e.status === 400);
