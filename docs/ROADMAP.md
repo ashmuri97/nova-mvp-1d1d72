@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 is COMPLETE below; Phase 8 "Quality & Security" is underway: encryption at rest and upload malware scanning below are merged; remaining Phase 8 tranches: CSRF/origin hardening, CI hardening)
+(Phase 7 is COMPLETE below; Phase 8 "Quality & Security" is underway: encryption at rest, upload malware scanning and CSRF/origin hardening below are merged; the remaining Phase 8 tranche: CI hardening)
+
+## Done — Phase 8 (Quality & Security, tranche 3)
+
+- ✓ CSRF/origin hardening (`src/origin.ts`, NO migration) — defense in depth ahead of any future cookie auth, honestly framed: the API authenticates with the Authorization header and NEVER cookies, and browsers do not attach that header cross-site, so classic CSRF is structurally mitigated ALREADY; this tranche closes the gap SECURITY.md documented as "required before cookie auth" before any cookie work exists. The rule, enforced in `server.ts` BEFORE any route runs (no token needed to be refused — the check precedes auth): safe methods (GET/HEAD/OPTIONS) are exempt (navigation, static files, downloads with `?token=` and the OAuth callback unchanged); requests with NO Origin header are exempt (curl and server-side clients change nothing); a state-changing request (POST/PUT/PATCH/DELETE) that DECLARES a browser Origin unlike this deployment answers a NAMED 403 and an anonymous audit row (`request.origin_rejected`, user_id NULL — the refusal precedes authentication). Same-origin matching compares host:port case-insensitively against the Host header or the FIRST X-Forwarded-Host value behind a proxy, scheme-insensitively (a proxy's scheme is not knowable server-side), default ports normalized away; the literal Origin "null" (sandboxed iframes, privacy contexts) is refused. NOVA_ALLOWED_ORIGINS, when set (read live per request, like the rate limits), REPLACES the same-host default with an authoritative exact allowlist — the operator must list every legitimate origin INCLUDING the deployment's own. Honest scope: the check reads the DECLARED Origin header only (a header-controlling client can lie by omission, which is exactly why the Bearer token remains the real boundary), no CSRF tokens (meaningless for a header-token API), no Referer/Sec-Fetch-Site reliance, and behind a proxy forwarding neither Host nor X-Forwarded-Host a legitimate browser request fails CLOSED with the named error. (ADR-030, tests in `test/origin.test.ts`.)
 
 ## Done — Phase 8 (Quality & Security, tranche 2)
 
@@ -189,5 +193,8 @@ Known Phase-2 limitations (honest):
 - Upload malware scanning (boundary check on the single upload surface:
   EICAR test signature + native executable magic bytes, audited named 422
   refusals, no antivirus-engine claims — tranche 2 above)
-- CSRF/origin hardening, CI hardening (remaining tranches, not built yet,
-  honestly)
+- CSRF/origin hardening (named, audited 403 before any route runs for
+  state-changing requests that declare a cross-origin browser Origin;
+  NOVA_ALLOWED_ORIGINS authoritative exact allowlist; defense in depth,
+  not CSRF tokens — tranche 3 above)
+- CI hardening (the remaining tranche, not built yet, honestly)
