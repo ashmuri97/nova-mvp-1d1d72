@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 is COMPLETE below; Phase 8 "Quality & Security" is underway: encryption at rest, upload malware scanning and CSRF/origin hardening below are merged; the remaining Phase 8 tranche: CI hardening)
+(Phase 7 and Phase 8 are both COMPLETE below; nothing is queued next — any new phase is a fresh decision, honestly)
+
+## Done — Phase 8 (Quality & Security, tranche 4)
+
+- ✓ CI hardening (`.github/workflows/ci.yml` + `test/ciguard.test.ts`, NO migration) — the last gap SECURITY.md listed as planned ("dependency scanning in CI beyond npm audit"), closed in two honestly-named halves. The ADVISORY half: a `npm audit --audit-level=high` step in CI — registry-based, so it runs in CI only, where the npm registry is reachable, never in tests. The STRUCTURAL half: a zero-dependency test-enforced guard (6 tests) that turns the zero-dependency philosophy into a checked fact — zero runtime `dependencies` in apps/api and the root package.json, `devDependencies` exactly the allowlist (typescript, @types/node), lockfile externals exactly the allowlist plus undici-types (@types/node's sole transitive dependency), and every external entry dev-only (workspace link entries skipped). The workflow itself is hardened: actions pinned to full 40-char SHAs with version comments, `permissions: contents: read`, `timeout-minutes: 15`, and `npm ci --ignore-scripts`. Honest scope: the structural guard is a gate, not a scanner — it does NOT detect malicious code inside the allowlisted packages, and the pinned SHAs are not verified against the upstream registry by any test. (ADR-031, tests in `test/ciguard.test.ts`.)
 
 ## Done — Phase 8 (Quality & Security, tranche 3)
 
@@ -197,4 +201,7 @@ Known Phase-2 limitations (honest):
   state-changing requests that declare a cross-origin browser Origin;
   NOVA_ALLOWED_ORIGINS authoritative exact allowlist; defense in depth,
   not CSRF tokens — tranche 3 above)
-- CI hardening (the remaining tranche, not built yet, honestly)
+- CI hardening (npm audit advisory step in CI plus a test-enforced
+  zero-dependency structural guard; SHA-pinned actions, least-privilege
+  permissions, timeout — tranche 4 above; a gate, not a scanner,
+  honestly)
