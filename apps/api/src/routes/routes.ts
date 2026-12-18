@@ -55,6 +55,9 @@ import {
   createTeam, listTeams, teamDetail, addTeamMember, removeTeamMember, leaveTeam, deleteTeam,
   shareProject, unshareProject, projectAccess,
 } from '../teams.js';
+import {
+  listPlans, assignPlan, cancelPlan, adjustCredits, creditSummary,
+} from '../billing.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
 
@@ -1227,6 +1230,48 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   router.delete('/api/projects/:id/shares/:teamId', async (ctx) => {
     const user = await withAuth(ctx);
     return unshareProject(db, user.id, Number(ctx.params.id), Number(ctx.params.teamId));
+  });
+
+  // ---------- billing: credits & plans (Phase 7, tranche 5) ----------
+  // The balance and its enforcement already existed (402, budgets); what
+  // arrived here is everything on the other side of the balance: the ledger,
+  // the audited admin adjustment path, and seeded plans with an admin-
+  // assigned subscription and an in-process renewal sweep. There is NO
+  // payment processing anywhere — price_display is informational text.
+
+  // The plan registry is public to every logged-in user (display only).
+  router.get('/api/plans', async (ctx) => {
+    await withAuth(ctx);
+    return { plans: await listPlans(db) };
+  });
+
+  // The user's own balance, lifetime spend/grants, subscription and ledger.
+  router.get('/api/me/credits', async (ctx) => {
+    const user = await withAuth(ctx);
+    return creditSummary(db, user.id);
+  });
+
+  // The audited admin credit adjustment (the console's users table calls it).
+  router.post('/api/admin/users/:id/credits', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    const b = ctx.body as { delta?: unknown; reason?: unknown };
+    return adjustCredits(db, user.id, Number(ctx.params.id), Number(b.delta), typeof b.reason === 'string' ? b.reason : '');
+  });
+
+  // Admin-assigned subscriptions: assigning a plan grants its first month
+  // immediately; cancelling just removes the subscription (no refund).
+  router.post('/api/admin/users/:id/plan', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    const b = ctx.body as { planId?: unknown };
+    return assignPlan(db, user.id, Number(ctx.params.id), Number(b.planId));
+  });
+
+  router.delete('/api/admin/users/:id/plan', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return cancelPlan(db, user.id, Number(ctx.params.id));
   });
 
   return router;

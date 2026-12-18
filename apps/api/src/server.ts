@@ -9,6 +9,7 @@ import { createDefaultGateway } from './gateway/registry.js';
 import { createDefaultImageGateway } from './gateway/image-registry.js';
 import { buildRouter } from './routes/routes.js';
 import { startSchedulerTimer } from './workflows/schedules.js';
+import { startBillingTimer } from './billing.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -132,6 +133,11 @@ function startListening(port: number, remainingRetries: number): void {
     // It lives and dies with this process — while the server is down,
     // nothing fires, and missed windows are never backfilled.
     startSchedulerTimer(db, gateway);
+    // Billing renewals ride the same honesty: an in-process 1-minute sweep
+    // grants due plan renewals. Downtime skips whole intervals (one grant
+    // at the next tick, never a backfill), and there is no payment
+    // processing anywhere — the sweep grants bookkeeping credits only.
+    startBillingTimer(db);
   });
 }
 

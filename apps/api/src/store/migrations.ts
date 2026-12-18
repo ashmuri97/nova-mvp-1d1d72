@@ -630,6 +630,56 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS project_shares (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, team_id BIGINT NOT NULL REFERENCES teams(id) ON DELETE CASCADE, created_by BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE (project_id, team_id));",
     ],
   },
+  {
+    version: 14,
+    name: 'billing-plans',
+    // Billing (Phase 7, tranche 5): the credit ledger, the plan registry and
+    // per-user subscriptions. Plans are SEEDED reference data (free / pro,
+    // inserted idempotently on both dialects) — the balance itself and its
+    // enforcement (users.credits, usage_events) already existed since
+    // migration 1 and are untouched. Pure CREATE IF NOT EXISTS + idempotent
+    // seeds (no ALTERs), so a pre-ledger database converges untouched like
+    // migrations 1-4, 12 and 13.
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        monthly_credits REAL NOT NULL,
+        price_display TEXT NOT NULL DEFAULT '',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS plan_subscriptions (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        plan_id INTEGER NOT NULL REFERENCES plans(id),
+        renewed_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS credit_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        delta REAL NOT NULL,
+        kind TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        actor_id INTEGER,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_credit_events_user ON credit_events(user_id);
+
+      INSERT OR IGNORE INTO plans (name, monthly_credits, price_display)
+        VALUES ('free', 1000, '0'), ('pro', 10000, '10 USD / month');
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS plans (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE, monthly_credits DOUBLE PRECISION NOT NULL, price_display TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+      'CREATE TABLE IF NOT EXISTS plan_subscriptions (user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, plan_id BIGINT NOT NULL REFERENCES plans(id), renewed_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());',
+      "CREATE TABLE IF NOT EXISTS credit_events (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, delta DOUBLE PRECISION NOT NULL, kind TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', actor_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_credit_events_user ON credit_events(user_id);",
+      "INSERT INTO plans (name, monthly_credits, price_display) VALUES ('free', 1000, '0'), ('pro', 10000, '10 USD / month') ON CONFLICT (name) DO NOTHING;",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;
