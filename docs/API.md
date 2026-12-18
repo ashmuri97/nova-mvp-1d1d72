@@ -705,7 +705,7 @@ User-scoped OAuth 2.0 authorization-code connections to external providers (GitH
 
 (session required) Revokes the connection (ownership enforced, 404 for another user's or an unknown id). Audits `integration.revoke`. A revoked provider can simply be authorized again.
 
-Honest limitations: tokens (access and refresh) are stored in the database AS-IS — no encryption at rest and no automatic refresh in this MVP; the exchange needs outbound internet from the server; one connection per user+provider (re-authorizing replaces the pending state and drops the old tokens); no PKCE (confidential client, the secret stays server-side); and nothing consumes the connections yet — outbound actions and external webhooks firing workflows are later work, not claimed here.
+Honest limitations: tokens (access and refresh) are stored encrypted at rest when NOVA_ENCRYPTION_KEY is set (Phase 8, tranche 1 — opt-in AES-256-GCM; plaintext as-is without the key) with no automatic refresh in this MVP; the exchange needs outbound internet from the server; one connection per user+provider (re-authorizing replaces the pending state and drops the old tokens); no PKCE (confidential client, the secret stays server-side); and nothing consumes the connections yet — outbound actions and external webhooks firing workflows are later work, not claimed here.
 
 ## Admin console — Phase 7 (tranche 1)
 
@@ -796,7 +796,7 @@ The challenge token authenticates nothing by itself (`/api/me` with it answers 4
 
 ### Honest limitations
 
-TOTP only — no SMS, push or WebAuthn. No backup/recovery codes: losing the authenticator loses the account; the documented recovery path is direct database access (`UPDATE users SET mfa_secret = NULL, mfa_last_timestep = NULL WHERE id = ...`) by an operator, never an in-product pretense. The secret is stored as-is (no encryption at rest, like the OAuth tokens). `/api/auth/mfa/verify` sits on the per-IP auth rate-limit budget with register and login. Admins have no user-MFA management (the console stays read-only).
+TOTP only — no SMS, push or WebAuthn. No backup/recovery codes: losing the authenticator loses the account; the documented recovery path is direct database access (`UPDATE users SET mfa_secret = NULL, mfa_last_timestep = NULL WHERE id = ...`) by an operator, never an in-product pretense. The secret is stored encrypted at rest when NOVA_ENCRYPTION_KEY is set (Phase 8, tranche 1 — opt-in AES-256-GCM; plaintext as-is without the key, like the OAuth tokens); losing the key with an encrypted secret answers a clear 409 on login/disable, never a wrong-code error. `/api/auth/mfa/verify` sits on the per-IP auth rate-limit budget with register and login. Admins have no user-MFA management (the console stays read-only).
 
 ## RBAC & teams — Phase 7 (tranche 4)
 
@@ -922,7 +922,7 @@ Opt-in and in-process, like the other sweeps: set `NOVA_BACKUP_INTERVAL_MIN` to 
 
 ### Honest limitations
 
-The dump files live on the SAME DISK as the database by default — no off-site replication, no encryption, no retention policy; copying the directory elsewhere is the operator's job, and a disk failure takes the database and its backups together. Restore replaces EVERYTHING, including sessions and audit history, so an admin restoring an older backup may log themselves out (their session postdates the snapshot) — that is inherent to a snapshot, not a bug. There is no size cap and no incremental/deduplicated storage: every dump scales with the database. The dump is one consistent transaction on SQLite (the synchronous driver); on Postgres the same code runs through the async pool, and like the rest of `PostgresStore` it is unit-tested against a fake pool only, never against a live server in CI. The backup's own audit row postdates its snapshot, so it does not survive restores of that backup. All backup routes sit on the shared per-user api rate-limit tier.
+The dump files live on the SAME DISK as the database by default — no off-site replication, no retention policy; copying the directory elsewhere is the operator's job, and a disk failure takes the database and its backups together. The file itself is ENCRYPTED (AES-256-GCM) when NOVA_ENCRYPTION_KEY is set (Phase 8, tranche 1): the bytes metadata and audit report the stored size, the download serves the file as stored (encrypted bytes — another instance with the same key restores them), and restoring an encrypted dump without the key answers a clear 409 before any statement runs. Restore replaces EVERYTHING, including sessions and audit history, so an admin restoring an older backup may log themselves out (their session postdates the snapshot) — that is inherent to a snapshot, not a bug. There is no size cap and no incremental/deduplicated storage: every dump scales with the database. The dump is one consistent transaction on SQLite (the synchronous driver); on Postgres the same code runs through the async pool, and like the rest of `PostgresStore` it is unit-tested against a fake pool only, never against a live server in CI. The backup's own audit row postdates its snapshot, so it does not survive restores of that backup. All backup routes sit on the shared per-user api rate-limit tier.
 
 ## Observability — Phase 7 (tranche 7)
 
@@ -953,3 +953,15 @@ The web client's admin page gained an observability section: stat cards (uptime,
 ### Honest limitations
 
 Everything is IN-MEMORY per process — a restart wipes every counter and ring; the metrics of multiple API processes are NOT merged. There is NO persistence (stated design: a request metric on every request must not become a database write), no external sink or export (no Prometheus endpoint, no OpenTelemetry, no log shipping — an admin reads the JSON or nothing does), no per-user attribution (authentication happens inside the route handlers, after observation begins — attributing a request would duplicate the auth lookup on every request), no request bodies or query strings (paths only), and no reset route (an admin cannot erase the truth; a restart is the only real reset). The route sits on the shared per-user api rate-limit tier like every other admin route.
+
+## Encryption at rest — Phase 8 (tranche 1)
+
+Opt-in, application-layer AES-256-GCM (`src/crypto.ts`, zero dependencies) for the fields that are secrets by nature. Without `NOVA_ENCRYPTION_KEY` NOTHING changes — the long-documented plaintext behavior. With the key set:
+
+- **MFA/TOTP secrets** (`users.mfa_secret`): stored as the self-describing envelope `enc:v1:<iv>:<tag>:<ciphertext>` on every enable; login (`/api/auth/mfa/verify`) and disabling decrypt transparently. Losing the key answers `409` (`the MFA secret is encrypted and NOVA_ENCRYPTION_KEY is missing or wrong — contact the operator`), never a wrong-code `400`.
+- **OAuth tokens** (`integrations.access_token` / `refresh_token`): encrypted at the connect write. Nothing consumes them yet; the listing never exposed them either way.
+- **Backup dump files**: the file on disk is the encrypted envelope; `bytes` metadata and the audit row report the STORED size; the download serves the file as stored (encrypted bytes — another instance with the same key restores them); restore decrypts transparently, and an encrypted dump without its key answers `409` before any statement runs.
+
+The key is a 64-char hex string (the raw 32-byte key) or any other non-empty string, treated as a passphrase and stretched with scrypt and a fixed versioned salt (`nova-at-rest-v1`), cached per value. Decryption fails closed (GCM tag): tampering, a wrong key and a missing key are indistinguishable from the inside and all answer the same honest null → named 409. Existing plaintext values pass through untouched forever (no migration, by design).
+
+Honest scope: application-layer protection of the listed fields ONLY — no full-database encryption (SQLite `PRAGMA key` / Postgres TDE remain the operator's job), session tokens and password hashes are deliberately not covered (bearer rows with TTLs / one-way hashes), no key rotation API (rotating means decrypting and rewriting by hand), no KMS, no HSM, and the same key protects every listed field (no per-field keys).

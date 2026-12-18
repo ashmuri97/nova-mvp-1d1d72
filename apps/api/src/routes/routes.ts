@@ -982,7 +982,8 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   // clear 400). The callback is unauthenticated BY DESIGN — the provider
   // redirects the browser to it with code+state, and the single-use state
   // binds the callback to the user who started the flow. Tokens are stored
-  // as-is (documented honestly: no encryption at rest, no refresh), and
+  // as-is by default, with opt-in encryption at rest when
+  // NOVA_ENCRYPTION_KEY is set (Phase 8, tranche 1); no refresh), and
   // never leave the server: the list endpoint strips them. The token
   // exchange needs outbound internet; offline it fails with an honest 502
   // and never fabricates a connection.

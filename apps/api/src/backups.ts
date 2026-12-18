@@ -3,6 +3,7 @@ import { join, dirname } from 'node:path';
 import { HttpError } from './router.js';
 import type { DataStore } from './store/types.js';
 import { MIGRATIONS } from './store/migrations.js';
+import { encryptSecret, decryptSecret, cannotDecryptMessage } from './crypto.js';
 
 /**
  * Scale & Governance, Phase 7 tranche 6: backups — honest.
@@ -160,16 +161,21 @@ export async function createBackup(db: DataStore, kind: 'manual' | 'scheduled', 
     });
     const dump: BackupDump = { format: 1, app: 'nova', createdAt, dialect: db.dialect, tables };
     json = JSON.stringify(dump);
+    // Encryption at rest (Phase 8, tranche 1): the file on disk is the
+    // encrypted envelope when NOVA_ENCRYPTION_KEY is set (plaintext file as
+    // before otherwise). The bytes metadata and audit report the STORED
+    // size — what is actually on disk, never the plaintext size.
+    const stored = encryptSecret(json);
     const fileName = `nova-backup-${createdAt.replace(/[:.]/g, '-')}.json`;
     mkdirSync(backupDir(), { recursive: true });
-    writeFileSync(join(backupDir(), fileName), json, 'utf8');
+    writeFileSync(join(backupDir(), fileName), stored, 'utf8');
     const res = await db.insert(
       `INSERT INTO backups (kind, status, file_name, tables_count, rows_count, bytes, actor_id)
        VALUES (?, 'completed', ?, ?, ?, ?, ?)`,
-      [kind, fileName, BACKUP_TABLES.length, rowsCount, Buffer.byteLength(json, 'utf8'), actorId]
+      [kind, fileName, BACKUP_TABLES.length, rowsCount, Buffer.byteLength(stored, 'utf8'), actorId]
     );
     await audit(db, actorId, 'backup.created',
-      `${kind} backup #${res.id}: ${BACKUP_TABLES.length} tables, ${rowsCount} rows, ${Buffer.byteLength(json, 'utf8')} bytes (${fileName})`);
+      `${kind} backup #${res.id}: ${BACKUP_TABLES.length} tables, ${rowsCount} rows, ${Buffer.byteLength(stored, 'utf8')} bytes (${fileName})`);
     const row = await db.get<BackupRow>('SELECT * FROM backups WHERE id = ?', [res.id]);
     return toRecord(row!);
   } catch (err) {
@@ -205,8 +211,15 @@ function parseBackupFile(fileName: string): BackupDump {
   if (!existsSync(path)) throw new HttpError(404, 'Backup file is missing on disk');
   let dump: unknown;
   try {
-    dump = JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
+    // A dump written with a key is encrypted on disk; restore decrypts it
+    // transparently. A missing/wrong key is an honest 409 BEFORE any
+    // statement runs — the operator must configure the key, not get a
+    // mangled restore.
+    const plain = decryptSecret(readFileSync(path, 'utf8'));
+    if (plain === null) throw new HttpError(409, cannotDecryptMessage('this backup file'));
+    dump = JSON.parse(plain);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw new HttpError(400, 'Backup file is not valid JSON');
   }
   if (typeof dump !== 'object' || dump === null) throw new HttpError(400, 'Backup file is not an object');
