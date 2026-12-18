@@ -112,13 +112,13 @@ const I18N = {
     agentRuns: 'التشغيلات', viewAgentRuns: 'التشغيلات', runStatusPending: 'بانتظار موافقة', runStatusRunning: 'قيد التشغيل', runStatusCompleted: 'مكتمل', runStatusStopped: 'موقوف (ميزانية)', runStatusFailed: 'فاشل', runStatusRejected: 'مرفوض',
     runSteps: 'الخطوات', runFinal: 'الجواب النهائي', runReason: 'السبب', runCredits: 'الرصيد المنفق', runApprove: 'موافقة وتشغيل', runReject: 'رفض', runView: 'عرض',
     stepOk: 'نجحت', stepFailed: 'فشلت', stepInvalid: 'مرفوضة',
-    workflows: 'مسارات العمل', workflowsHint: 'تسلسل خطوات تؤلّفه أنت من أدوات المشروع الحقيقية — بلا أي قرار من النموذج: المدخلات ثابتة عند التعريف، أول فشل يوقف المسار، والميزانية مفروضة (الموقوف ليس مكتملاً). التنفيذ متزامن داخل الطلب: لا طابور خلفي ولا إلغاء أثناء التشغيل، ولا مشغّلات أو جدولة بعد.',
+    workflows: 'مسارات العمل', workflowsHint: 'تسلسل خطوات تؤلّفه أنت من أدوات المشروع الحقيقية — بلا أي قرار من النموذج: المدخلات ثابتة عند التعريف، أول فشل يوقف المسار، والميزانية مفروضة (الموقوف ليس مكتملاً). يمكن لخطوة أن تقرأ ملخص خطوة سابقة عبر مرجع من الشكل {{steps.N.summary}} (خطوات سابقة فقط، يُحل عند التشغيل إلى الملخص المسجل المكبّت). التنفيذ متزامن داخل الطلب: لا طابور خلفي ولا إلغاء أثناء التشغيل.',
     workflowName: 'اسم مسار العمل', workflowDescription: 'وصف (اختياري)', workflowSteps: 'خطوات المسار',
     addStep: 'أضف خطوة', removeStep: 'حذف الخطوة', workflowMaxCredits: 'حد الأرصدة', workflowApproval: 'اشتراط موافقة قبل التنفيذ',
     createWorkflow: 'إنشاء مسار العمل', creatingWorkflow: 'جارٍ الإنشاء…', noWorkflows: 'لا مسارات عمل بعد. أضف خطوة واحدة على الأقل من النموذج أعلاه.',
     workflowApprovalRequired: 'موافقة مطلوبة', runWorkflow: 'تشغيل', runningWorkflow: 'جارٍ التشغيل… (متزامن)',
     workflowRuns: 'التشغيلات', viewWorkflowRuns: 'التشغيلات',
-    stepInputFocus: 'سؤال التركيز (اختياري)', stepInputTarget: 'الملف الهدف (اختياري)', stepInputPerspective: 'المنظور', stepInputCode: 'الشيفرة', stepInputMessage: 'الرسالة',
+    pipingHint: 'يمكن لحقول هذه الخطوة أن تقرأ ملخص خطوة سابقة عبر', stepInputFocus: 'سؤال التركيز (اختياري)', stepInputTarget: 'الملف الهدف (اختياري)', stepInputPerspective: 'المنظور', stepInputCode: 'الشيفرة', stepInputMessage: 'الرسالة',
     triggers: 'المشغِّلات', triggersHint: 'يربط مشغِّلٌ حدثاً داخل المشروع (رفع ملف، إنشاء لقطة، اكتمال تحليل/اختبارات/مراجعة) بمسار عمل، فيعمل المسار تلقائياً عند وقوع الحدث — تنفيذاً متزامناً داخل الطلب الذي سبّب الحدث. لا تبريد ولا تكرار: كل حدث مطابق يطلق تشغيلاً، وكل تشغيل مقيَّد بميزانيته وبوابته (مسار مشترط للموافقة يبقى منتظراً ولن توافق المشغِّلات).',
     triggerWorkflow: 'المسار المستهدف', triggerEvent: 'الحدث', createTrigger: 'إنشاء مشغِّل', creatingTrigger: 'جارٍ الإنشاء…',
     noTriggers: 'لا مشغِّلات بعد. اختر مساراً وحدثاً ثم أنشئ المشغِّل.',
@@ -257,13 +257,13 @@ const I18N = {
     agentRuns: 'Runs', viewAgentRuns: 'Runs', runStatusPending: 'pending approval', runStatusRunning: 'running', runStatusCompleted: 'completed', runStatusStopped: 'stopped (budget)', runStatusFailed: 'failed', runStatusRejected: 'rejected',
     runSteps: 'Steps', runFinal: 'Final answer', runReason: 'Reason', runCredits: 'Credits spent', runApprove: 'Approve & run', runReject: 'Reject', runView: 'View',
     stepOk: 'ok', stepFailed: 'failed', stepInvalid: 'invalid',
-    workflows: 'Workflows', workflowsHint: 'A sequence of steps YOU author from the project\'s real tools — the model decides nothing: inputs are fixed at definition time, the first failure stops the pipeline, and the budget is enforced (stopped is never completed). Execution is synchronous within the request: no background queue, no mid-run cancel, and no triggers or scheduling yet.',
+    workflows: 'Workflows', workflowsHint: 'A sequence of steps YOU author from the project\'s real tools — the model decides nothing: inputs are fixed at definition time, the first failure stops the pipeline, and the budget is enforced (stopped is never completed). A step may read an EARLIER step\'s recorded summary with a {{steps.N.summary}} reference (backward only, resolved at run time to the capped recorded summary). Execution is synchronous within the request: no background queue, no mid-run cancel.',
     workflowName: 'Workflow name', workflowDescription: 'Description (optional)', workflowSteps: 'Workflow steps',
     addStep: 'Add step', removeStep: 'Remove step', workflowMaxCredits: 'Credit cap', workflowApproval: 'Require approval before running',
     createWorkflow: 'Create workflow', creatingWorkflow: 'Creating…', noWorkflows: 'No workflows yet. Add at least one step in the form above.',
     workflowApprovalRequired: 'approval required', runWorkflow: 'Run', runningWorkflow: 'Running… (synchronous)',
     workflowRuns: 'Runs', viewWorkflowRuns: 'Runs',
-    stepInputFocus: 'Focus question (optional)', stepInputTarget: 'Target file (optional)', stepInputPerspective: 'Perspective', stepInputCode: 'Code', stepInputMessage: 'Message',
+    pipingHint: 'This step\'s text fields may read an earlier step\'s recorded summary with', stepInputFocus: 'Focus question (optional)', stepInputTarget: 'Target file (optional)', stepInputPerspective: 'Perspective', stepInputCode: 'Code', stepInputMessage: 'Message',
     triggers: 'Triggers', triggersHint: 'A trigger binds an in-project event (file upload, git commit, analysis/tests/review completion) to a workflow, and the workflow runs automatically when the event happens — synchronously inside the request that caused it. No cooldown or dedup: every matching event fires a run, each bounded by its budget and its gate (a gated workflow stays pending_approval — triggers cannot approve).',
     triggerWorkflow: 'Target workflow', triggerEvent: 'Event', createTrigger: 'Create trigger', creatingTrigger: 'Creating…',
     noTriggers: 'No triggers yet. Pick a workflow and an event, then create the trigger.',
@@ -1177,6 +1177,7 @@ async function tabContentHtml() {
             <button class="btn btn-sm btn-danger" data-wf-remove="${idx}">${t('removeStep')}</button>
           </div>
           <div class="chat-input-row" style="flex-wrap:wrap">${stepFields(step, idx)}</div>
+          ${idx > 0 ? `<div class="meta" style="color:var(--text-muted);font-size:.75rem">${t('pipingHint')}: ${Array.from({ length: idx }, (_, k) => `{{steps.${k + 1}.summary}}`).join(' · ')}</div>` : ''}
         </div>`).join('')}
         <div class="chat-input-row" style="margin:8px 0;flex-wrap:wrap">
           <button class="btn btn-sm" id="add-workflow-step-btn">${t('addStep')}</button>
