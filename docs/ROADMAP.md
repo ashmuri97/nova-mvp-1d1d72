@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(nothing blocked — Phase 6 complete: agents, workflows, triggers, scheduled tasks and the integrations hub are all merged; next: Phase 7)
+(Phase 7 underway: the admin console below is merged; remaining Phase 7 tranches: rate limiting, MFA, RBAC/teams, billing, backups, observability)
+
+## Done — Phase 7 (Scale & Governance, tranche 1)
+
+- ✅ Admin console (`src/admin/console.ts`, no new migration — it reads the tables the platform already records) — a READ-ONLY, admin-only console over the recorded truth. Authorization reuses the `users.role` column from migration 1 (`role = 'admin'`); `requireAdmin` answers 403 for anyone else. Bootstrap is explicit and audited: the FIRST user registered on an empty database becomes the platform's administrator (`user.became_admin`); later registrations stay plain users, and promoting an existing user is RBAC work (a later tranche) granted by a documented direct SQL UPDATE — never pretended. Views: platform-wide overview (users/admins/projects counts, usage calls/tokens/spend/average latency, costs per provider+model and per task kind, agent/workflow run totals with failed counts, failed schedule fires, the live migration ledger), a users list with live per-user aggregates (projects, calls, tokens, spend, last activity — zeros and null for a silent user, never invented numbers), a per-user detail with task-kind usage and the 10 newest runs, and a recorded-failures view ("errors" = failed agent runs + failed workflow runs + failed schedule fires — there is no general error log; rejected/stopped/pending are deliberate states, never listed). Pagination capped everywhere (limit ≤ 200, default 50; invalid input falls back, never errors). Routes: `GET /api/admin/overview`, `GET /api/admin/users`, `GET /api/admin/users/:id`, `GET /api/admin/errors`; the web client's sidebar gained an admin page visible only to admins. Honest limitations: read-only (no promotion/suspension/deletion/credit adjustment), no rate limiting on these routes yet, and the overview is computed live per request (no caching, no historical snapshots).
 
 ## Phase 4 — Creative Studio
 

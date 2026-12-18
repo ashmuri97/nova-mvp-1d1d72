@@ -35,6 +35,9 @@ import {
 import {
   providerCatalog, listIntegrations, startIntegrationFlow, completeIntegrationFlow, revokeIntegration,
 } from '../integrations/hub.js';
+import {
+  requireAdmin, parseAdminPage, adminOverview, adminUsers, adminUserDetail, adminErrors,
+} from '../admin/console.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -1053,6 +1056,39 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
       })),
     };
     return { credits: me.credits, byProvider, byTask, budgets };
+  });
+
+  // ---------- admin console (Phase 7, tranche 1) ----------
+  // READ-ONLY, admin-only (role = 'admin'; the first user registered on an
+  // empty database bootstraps as admin — see auth.ts and ADR-021). The
+  // console surfaces what the platform already records: users with their
+  // live usage aggregates, platform-wide usage/costs, recorded run failures
+  // and the schema state. It mutates nothing; "errors" are the recorded
+  // failed runs and failed schedule fires, NOT a general error log.
+  router.get('/api/admin/overview', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return adminOverview(db);
+  });
+
+  router.get('/api/admin/users', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    const page = parseAdminPage(ctx.query.get('limit'), ctx.query.get('offset'));
+    return { users: await adminUsers(db, page) };
+  });
+
+  router.get('/api/admin/users/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return adminUserDetail(db, Number(ctx.params.id));
+  });
+
+  router.get('/api/admin/errors', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    const page = parseAdminPage(ctx.query.get('limit'), ctx.query.get('offset'));
+    return { errors: await adminErrors(db, page) };
   });
 
   return router;

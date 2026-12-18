@@ -125,6 +125,10 @@ const I18N = {
     authorize: 'تفويض', authorizing: 'جارٍ إنشاء الرابط…', revokeIntegration: 'إلغاء الربط',
     connectedBadge: 'مرتبط', pendingBadge: 'بانتظار التفويض', notConfigured: 'غير مُهيَّأ',
     openAuthorization: 'افتح رابط التفويض لإكمال الربط (الربط يكتمل في الخادم عند عودة المزوّد برمز التفويض)',
+    admin: 'الإدارة', adminHint: 'لوحة قراءة فقط لمديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. لا تعديل ولا ترقية مستخدمين في هذه الشريحة.',
+    adminUsers: 'المستخدمون', adminErrors: 'الأعطال المسجَّلة', totalUsers: 'المستخدمون', adminsCount: 'المديرون',
+    totalProjects: 'المشاريع', platformSpend: 'إجمالي التكلفة (رصيد)', failedRuns: 'مسارات فاشلة', scheduleFailures: 'إشعالات جدولة فاشلة',
+    lastActivity: 'آخر نشاط', noErrors: 'لا أعطال مسجَّلة', adminBadge: 'مدير', schemaUpToDate: 'المخطط محدَّث', schemaPending: 'مخططات معلَّقة',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -232,6 +236,10 @@ const I18N = {
     authorize: 'Authorize', authorizing: 'Building the link…', revokeIntegration: 'Revoke',
     connectedBadge: 'connected', pendingBadge: 'pending authorization', notConfigured: 'not configured',
     openAuthorization: 'Open the authorization link to finish connecting (the connection completes server-side when the provider redirects back with the code)',
+    admin: 'Admin', adminHint: 'A read-only console for administrators (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. No mutations and no user promotion in this tranche.',
+    adminUsers: 'Users', adminErrors: 'Recorded failures', totalUsers: 'Users', adminsCount: 'Admins',
+    totalProjects: 'Projects', platformSpend: 'Total spend (credits)', failedRuns: 'Failed runs', scheduleFailures: 'Failed schedule fires',
+    lastActivity: 'Last activity', noErrors: 'No recorded failures', adminBadge: 'admin', schemaUpToDate: 'Schema up to date', schemaPending: 'Pending migrations',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -371,6 +379,7 @@ async function appHtml() {
       <button class="nav-item" data-nav="quick">${t('quickChat')}</button>
       <button class="nav-item" data-nav="usage">${t('usage')}</button>
       <button class="nav-item" data-nav="integrations">${t('integrations')}</button>
+      ${state.user && state.user.role === 'admin' ? `<button class="nav-item" data-nav="admin">${t('admin')}</button>` : ''}
       <div class="section-title">${t('projects')}</div>
       ${state.projects.map((pr) => `
         <button class="nav-item ${p && p.id === pr.id ? 'active' : ''}" data-project="${pr.id}">${esc(pr.name)}</button>`).join('')}
@@ -391,6 +400,7 @@ function overviewHtml() {
   if (state.nav === 'quick') return quickChatHtml();
   if (state.nav === 'usage') return usageHtml();
   if (state.nav === 'integrations') return integrationsHtml();
+  if (state.nav === 'admin') return adminHtml();
   return `
     <div class="hero" style="padding-top:0">
       <h2>${t('tagline')}</h2>
@@ -428,6 +438,18 @@ function integrationsHtml() {
   return `<div class="card"><h3>${t('integrations')}</h3>
     <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('integrationsHint')}</div>
     <div class="loading" id="integrations-loading">…</div><div id="integrations-body"></div></div>`;
+}
+
+function adminHtml() {
+  return `<div class="card"><h3>${t('admin')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('adminHint')}</div>
+    <div class="loading" id="admin-loading">…</div>
+    <div id="admin-overview"></div>
+    <h3 style="margin-top:24px">${t('adminUsers')}</h3>
+    <div id="admin-users"></div>
+    <h3 style="margin-top:24px">${t('adminErrors')}</h3>
+    <div id="admin-errors"></div>
+  </div>`;
 }
 
 async function tabContentHtml() {
@@ -2093,6 +2115,60 @@ async function loadIntegrations() {
   }
 }
 
+/* ---------- admin console (Phase 7, tranche 1) ---------- */
+
+async function loadAdmin() {
+  const loading = document.getElementById('admin-loading');
+  const overviewEl = document.getElementById('admin-overview');
+  const usersEl = document.getElementById('admin-users');
+  const errorsEl = document.getElementById('admin-errors');
+  if (!overviewEl) return;
+  try {
+    const [overview, usersRes, errorsRes] = await Promise.all([
+      API.get('/api/admin/overview'),
+      API.get('/api/admin/users'),
+      API.get('/api/admin/errors'),
+    ]);
+    if (loading) loading.remove();
+    const fmt = (n) => Number(n).toFixed(1);
+    overviewEl.innerHTML = `
+      <div class="stat-cards">
+        <div class="stat-card"><div class="value">${overview.users.total}</div><div class="label">${t('totalUsers')} (${overview.users.admins} ${t('adminsCount')})</div></div>
+        <div class="stat-card"><div class="value">${overview.projects.total}</div><div class="label">${t('totalProjects')}</div></div>
+        <div class="stat-card"><div class="value">${overview.usage.calls}</div><div class="label">${t('calls')}</div></div>
+        <div class="stat-card"><div class="value">${fmt(overview.usage.cost_credits)}</div><div class="label">${t('platformSpend')}</div></div>
+      </div>
+      <div class="stat-cards" style="margin-top:10px">
+        <div class="stat-card"><div class="value">${overview.runs.agent_runs.failed + overview.runs.workflow_runs.failed}</div><div class="label">${t('failedRuns')}</div></div>
+        <div class="stat-card"><div class="value">${overview.schedule_failures}</div><div class="label">${t('scheduleFailures')}</div></div>
+        <div class="stat-card"><div class="value">${overview.migrations.upToDate ? t('schemaUpToDate') : `${t('schemaPending')}: ${overview.migrations.pending.length}`}</div><div class="label">${overview.migrations.driver} · v${overview.migrations.latest}</div></div>
+      </div>`;
+    const users = usersRes.users || [];
+    usersEl.innerHTML = users.length === 0 ? '<div class="empty-state">—</div>' : `
+      <table class="data">
+        <thead><tr><th>ID</th><th>${t('email')}</th><th>${t('name')}</th><th>${t('credits')}</th><th>${t('totalProjects')}</th><th>${t('calls')}</th><th>${t('costLabel')}</th><th>${t('lastActivity')}</th></tr></thead>
+        <tbody>${users.map((u) => `
+          <tr><td>${u.id}</td><td style="direction:ltr;unicode-bidi:embed">${esc(u.email)}</td><td>${esc(u.name)}${u.role === 'admin' ? ` <span class="badge">${t('adminBadge')}</span>` : ''}</td>
+          <td>${fmt(u.credits)}</td><td>${u.projects}</td><td>${u.calls}</td><td>${Number(u.cost_credits).toFixed(3)}</td>
+          <td>${u.last_activity ? esc(String(u.last_activity).slice(0, 19).replace('T', ' ')) : '—'}</td></tr>`).join('')}
+        </tbody>
+      </table>`;
+    const errors = errorsRes.errors || [];
+    errorsEl.innerHTML = errors.length === 0 ? `<div class="empty-state">${t('noErrors')}</div>` : `
+      <table class="data">
+        <thead><tr><th>Kind</th><th>ID</th><th>User</th><th>Name</th><th>Reason</th><th>At</th></tr></thead>
+        <tbody>${errors.map((e) => `
+          <tr><td><span class="badge">${esc(e.kind)}</span></td><td>${e.id}</td><td>${e.user_id}</td>
+          <td>${esc(e.name)}</td><td style="color:var(--danger,var(--text-muted))">${esc(e.reason)}</td>
+          <td>${esc(String(e.created_at).slice(0, 19).replace('T', ' '))}</td></tr>`).join('')}
+        </tbody>
+      </table>`;
+  } catch (err) {
+    if (loading) loading.textContent = err.message;
+    else if (overviewEl) overviewEl.innerHTML = `<div class="empty-state">${esc(err.message)}</div>`;
+  }
+}
+
 /* ---------- render & events ---------- */
 
 function render() {
@@ -2112,6 +2188,7 @@ function render() {
     wireApp();
     if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
     if (state.nav === 'integrations') loadIntegrations();
+    if (state.nav === 'admin') loadAdmin();
   }).catch((err) => {
     if (err.message && (err.message.includes('401') || err.message.toLowerCase().includes('authentication'))) {
       API.token = null;

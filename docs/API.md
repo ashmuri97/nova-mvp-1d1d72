@@ -706,3 +706,27 @@ User-scoped OAuth 2.0 authorization-code connections to external providers (GitH
 (session required) Revokes the connection (ownership enforced, 404 for another user's or an unknown id). Audits `integration.revoke`. A revoked provider can simply be authorized again.
 
 Honest limitations: tokens (access and refresh) are stored in the database AS-IS — no encryption at rest and no automatic refresh in this MVP; the exchange needs outbound internet from the server; one connection per user+provider (re-authorizing replaces the pending state and drops the old tokens); no PKCE (confidential client, the secret stays server-side); and nothing consumes the connections yet — outbound actions and external webhooks firing workflows are later work, not claimed here.
+
+## Admin console — Phase 7 (tranche 1)
+
+A READ-ONLY console for platform administrators. Every route below requires a session AND the administrator role; anyone else answers **403** `Admin access required`, and anonymous requests answer 401 as usual.
+
+**Who is an administrator.** The `users.role` column (which exists since migration 1) marks admins: `role = 'admin'`. Bootstrap: the **first user registered on an empty database** becomes the administrator, audited as `user.became_admin` ("bootstrapped as the first administrator"). Every registration after that is a plain `user`. On a database that already has users nobody is promoted automatically, and promoting an existing user is NOT part of this tranche (RBAC/teams is a later Phase 7 tranche) — a deployment grants it with a direct SQL UPDATE (`UPDATE users SET role = 'admin' WHERE email = '…'`), stated here rather than pretended.
+
+### GET /api/admin/overview
+
+(admin session required) Platform-wide aggregates computed live from the recorded rows: `users` (`total`, `admins`), `projects.total`, `usage` (`calls`, `tokens_in`, `tokens_out`, `cost_credits`, `avg_latency_ms`), `costs.byProvider` (per provider+model, ordered by spend) and `costs.byTask` (per task kind), `runs` (`agent_runs` and `workflow_runs`, each with `total` and `failed`), `schedule_failures` (the count of failed schedule fires), and the live `migrations` ledger (the same report `/api/health` serves: driver, applied, pending, latest, upToDate).
+
+### GET /api/admin/users?limit&offset
+
+(admin session required) Every user with their live aggregates: `id`, `email`, `name`, `role` (with the `admin` badge), `credits`, `locale`, `created_at`, `projects` (count), `calls`, `tokens_in`, `tokens_out`, `cost_credits` and `last_activity` (the newest usage row, null when the user has never used anything). A user with no usage shows zeros and null — never invented numbers. Id-ascending order. Pagination: `limit` defaults to 50 and is capped at 200, `offset` defaults to 0; invalid values fall back to the defaults instead of erroring.
+
+### GET /api/admin/users/:id
+
+(admin session required) One user's profile (the same row shape as above, scoped to that user's usage), `byTask` (their task-kind usage), and `recent_agent_runs` / `recent_workflow_runs` (their 10 newest runs with status, reason, steps and spend). 404 for an unknown id.
+
+### GET /api/admin/errors?limit&offset
+
+(admin session required) The platform's RECORDED failures, newest first, merged and `kind`-labeled: `agent_run` (agent runs with status `failed`), `workflow_run` (workflow runs with status `failed`) and `schedule_fire` (`schedule.fire` audit rows whose detail says the fire failed). Each row carries `kind`, `id`, `user_id`, `project_id` (null for schedule fires), `name` (the agent/workflow name), `reason` (the recorded reason or audit detail) and `created_at`. Same pagination caps as the users view.
+
+Honest limitations: this is a READ-ONLY console — it mutates nothing and offers no user management beyond visibility (no promotion, suspension, deletion or credit adjustments; those belong to later tranches); "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); there is no rate limiting on these routes yet (a later Phase 7 tranche); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
