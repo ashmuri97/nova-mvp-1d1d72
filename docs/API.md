@@ -891,3 +891,35 @@ The other side of a balance that already existed: spend accounting (`usage_event
 ### Honest limitations
 
 NO payment processing: nothing is ever charged, the plan prices are informational text, and no gateway/webhook/invoice exists. No self-service subscriptions — assignment is an operator action, which also means reassignment regrants (audited). The registration grant is not in the ledger (it predates it; direct SQL remains the operator's own path). Plans are seeded reference data — there is no plan management API, and the seeds live in migration 14. The renewal timer lives and dies with the API process, the interval is a fixed 30 days, and missed renewals are never backfilled (one grant at the next tick). All billing routes sit on the shared per-user api rate-limit tier.
+
+## Backups — Phase 7 (tranche 6)
+
+Logical, file-based backups of the whole database, honestly scoped. A backup is ONE JSON file (`{ format: 1, app: 'nova', createdAt, dialect, tables }`) holding every application table, read through the unified `DataStore` inside one consistent transaction and written to the server's filesystem (`NOVA_BACKUP_DIR`; default: a `backups/` directory beside the SQLite database). The table list is DERIVED from the migration registry (`BACKUP_TABLES` in `src/backups.ts`), never hand-maintained; `schema_migrations` (the ledger itself), `backups` (the history index — operational metadata, not user data) and the derived FTS index are deliberately excluded (the existing triggers rebuild the index from restored rows). Migration 15 (`backups`) adds the history table: one row per attempt, `manual` or `scheduled`, `completed` or `failed` (a failed attempt keeps its reason — history is history).
+
+### POST /api/admin/backups
+
+(admin session required) Creates a manual backup now. Everything is audited (`backup.created`). Answers the history row: `{ id, kind, status, fileName, tables, rows, bytes, error, actorId, createdAt }`. A failure is recorded as a `failed` row plus a `backup.failed` audit row and answers 500 honestly.
+
+### GET /api/admin/backups
+
+(admin session required) The newest 50 attempts first, `completed` AND `failed` alike: `{ backups: [...] }` (same shape as above).
+
+### GET /api/admin/backups/:id/download
+
+(admin session required) Serves the dump file itself as a JSON attachment. A `failed` attempt answers 409 (there is no file); a vanished file answers 404.
+
+### POST /api/admin/backups/:id/restore
+
+(admin session required) Restores backup `:id`. Restore is an EXACT SNAPSHOT, never a merge: inside ONE transaction every application table is emptied (children first — foreign keys are ON) and the dump's rows are inserted back (parents first). Rows created after the backup vanish; post-backup mutations undo. Tables absent from the dump end up empty. The dump is fully validated BEFORE any statement runs — an unknown table, an invalid identifier or a non-primitive value answers 400 and nothing executes; a `failed` attempt answers 409; an unknown id 404. The restore is audited (`backup.restored`) AFTER the transaction commits, so the audit row lands on the restored data. Answers `{ id, tables, rows, createdAt }`.
+
+### DELETE /api/admin/backups/:id
+
+(admin session required) Deletes the dump file from disk and its history row (audited `backup.deleted`). A `failed` row (no file) can be deleted too. Unknown id 404.
+
+### Scheduled backups
+
+Opt-in and in-process, like the other sweeps: set `NOVA_BACKUP_INTERVAL_MIN` to a whole number of minutes (default: disabled). The timer is unref'd and in-flight-guarded, starts when the server listens, dies with the process, and NEVER backfills missed windows; a failed attempt is recorded (`failed` row + `backup.failed` audit) and the next attempt is the next interval. Scheduled rows carry no actor.
+
+### Honest limitations
+
+The dump files live on the SAME DISK as the database by default — no off-site replication, no encryption, no retention policy; copying the directory elsewhere is the operator's job, and a disk failure takes the database and its backups together. Restore replaces EVERYTHING, including sessions and audit history, so an admin restoring an older backup may log themselves out (their session postdates the snapshot) — that is inherent to a snapshot, not a bug. There is no size cap and no incremental/deduplicated storage: every dump scales with the database. The dump is one consistent transaction on SQLite (the synchronous driver); on Postgres the same code runs through the async pool, and like the rest of `PostgresStore` it is unit-tested against a fake pool only, never against a live server in CI. The backup's own audit row postdates its snapshot, so it does not survive restores of that backup. All backup routes sit on the shared per-user api rate-limit tier.
