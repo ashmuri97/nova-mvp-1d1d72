@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 and Phase 8 are both COMPLETE below; nothing is queued next — any new phase is a fresh decision, honestly)
+(Phase 7 and Phase 8 are COMPLETE below; Phase 9 "Advanced Automation" is underway below — its first tranche, workflow data piping, is merged)
+
+## Done — Phase 9 (Advanced Automation, tranche 1)
+
+- ✓ Workflow data piping (`src/workflows/runtime.ts`, NO migration) — the workflow builder's documented gap ("a step does not react to a previous step's output") closed honestly: any text input field of a step may reference an EARLIER step's output with `{{steps.N.summary}}` (N = the 1-based step number). Definition-time validation: every `{{...}}` token must be well-formed (anything else answers a named 400, so a typo never silently becomes literal text) and N must point to an earlier step — backward only, which makes every reference inside the sequence and resolvable BY CONSTRUCTION. Run-time resolution substitutes the summaries the run has actually recorded: the piped value is the earlier step's capped recorded summary (≤ 600 chars — a bounded projection, never the tool's internal detail), the target service re-applies its own input caps, and the step's recorded request shows the RESOLVED input (what actually ran) while the definition keeps the reference syntax. The unchanged policies stay unchanged: first failure still stops the pipeline before a referencing step executes, the credit budget still rules, the approval gate still resolves nothing before approval, and the model still decides NOTHING — piping moves text deterministically. The web client's step builder lists the available references under every step that has earlier steps (ar + en). (ADR-032, tests in `test/workflow-piping.test.ts`.)
 
 ## Done — Phase 8 (Quality & Security, tranche 4)
 
@@ -205,3 +209,13 @@ Known Phase-2 limitations (honest):
   zero-dependency structural guard; SHA-pinned actions, least-privilege
   permissions, timeout — tranche 4 above; a gate, not a scanner,
   honestly)
+
+## Phase 9 — Advanced Automation
+
+- Workflow data piping (backward-only {{steps.N.summary}} references,
+  definition-time validation, run-time resolution to the capped recorded
+  summary — tranche 1 above)
+- Honestly NOT built yet (candidates for later tranches, no promises):
+  background/async execution (the synchronous-inside-the-request policy
+  stands), mid-run cancel, and external webhooks firing workflows (the
+  trigger catalog remains the project's own events)

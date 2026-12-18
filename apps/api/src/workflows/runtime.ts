@@ -29,6 +29,11 @@ import type { DataStore } from '../store/types.js';
  * - The human approval gate: a workflow flagged require_approval starts
  *   every run as "pending_approval" and executes nothing until explicitly
  *   approved. Rejecting leaves it "rejected" with nothing executed.
+ * - Step inputs may pipe an EARLIER step's output with the reference form
+ *   {{steps.N.summary}} (Phase 9, tranche 1): validated at definition time
+ *   (well-formed, backward-only), resolved at run time to the earlier
+ *   step's capped recorded summary, with the resolved input recorded as
+ *   the step's request — the definition keeps the reference syntax.
  * - Execution is synchronous within the HTTP request that starts or
  *   approves the run — no background queue, no mid-run cancel, no triggers
  *   or scheduling yet (later Phase 6 tranches).
@@ -122,6 +127,68 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+// ---------- step-output references (Phase 9, tranche 1: data piping) ----------
+
+/**
+ * A step input string may reference the RECORDED SUMMARY of an EARLIER step
+ * with the reference form {{steps.N.summary}} (N is the 1-based step number).
+ * The honest contract:
+ * - Validated at DEFINITION time: every {{...}} token must be well-formed,
+ *   and N must point to an earlier step (N < this step's 1-based number) —
+ *   so every reference is inside the sequence and resolvable by construction.
+ * - Resolved at RUN time against the summaries the run has actually
+ *   recorded — the piped value is the earlier step's capped recorded
+ *   summary (≤ 600 chars), never the full tool output, and the target
+ *   service re-applies its own input caps on the substituted text.
+ * - The step's recorded request is the RESOLVED input (what actually ran);
+ *   the definition keeps the reference syntax.
+ */
+const STEP_REF = /\{\{\s*steps\.([1-9]\d*)\.summary\s*\}\}/g;
+const STEP_REF_TOKEN = /\{\{[^{}]*\}\}/g;
+
+/** Throws a named 400 when an input contains malformed or forward references. */
+function validateStepReferences(input: Record<string, unknown>, stepNumber: number): void {
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value !== 'string') continue;
+    const tokens = value.match(STEP_REF_TOKEN);
+    for (const raw of tokens ?? []) {
+      if (!/^\{\{\s*steps\.[1-9]\d*\.summary\s*\}\}$/.test(raw)) {
+        throw new HttpError(400, `input "${key}" contains a malformed reference "${raw.slice(0, 40)}" — the only supported form is {{steps.N.summary}}`);
+      }
+    }
+    STEP_REF.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = STEP_REF.exec(value)) !== null) {
+      const n = Number(m[1]);
+      if (n >= stepNumber) {
+        throw new HttpError(400, `input "${key}" references step ${n} — a step may only reference EARLIER steps (this is step ${stepNumber})`);
+      }
+    }
+  }
+}
+
+/** Substitutes every well-formed reference with the run's recorded summaries. */
+export function resolveStepReferences(input: Record<string, unknown>, summaries: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value !== 'string') {
+      out[key] = value;
+      continue;
+    }
+    out[key] = value.replace(STEP_REF, (_raw, nText: string) => {
+      const summary = summaries[Number(nText) - 1];
+      if (summary === undefined) {
+        // Cannot happen by construction (references are backward-only and
+        // the loop stops at the first failure) — refusing loudly beats
+        // passing the literal syntax to a tool as text.
+        throw new HttpError(500, `unresolvable step reference (steps.${nText}.summary)`);
+      }
+      return summary;
+    });
+  }
+  return out;
+}
+
 // ---------- step definitions (validated at definition time) ----------
 
 /**
@@ -129,7 +196,13 @@ function asRecord(v: unknown): Record<string, unknown> | null {
  * known fields of its tool. Unknown fields are dropped — the workflow stores
  * what it can honestly execute, nothing invented.
  */
-export function validateWorkflowStep(step: unknown): WorkflowStepDef {
+export function validateWorkflowStep(step: unknown, stepNumber = Number.POSITIVE_INFINITY): WorkflowStepDef {
+  const def = normalizeWorkflowStep(step);
+  validateStepReferences(def.input, stepNumber);
+  return def;
+}
+
+function normalizeWorkflowStep(step: unknown): WorkflowStepDef {
   const rec = asRecord(step);
   if (!rec) throw new HttpError(400, 'each step must be an object');
   const tool = asString(rec.tool);
@@ -252,7 +325,7 @@ export async function createWorkflow(
   if (input.steps.length > WORKFLOW_LIMITS.maxSteps) {
     throw new HttpError(400, `at most ${WORKFLOW_LIMITS.maxSteps} steps per workflow`);
   }
-  const steps = input.steps.map((s) => validateWorkflowStep(s));
+  const steps = input.steps.map((s, i) => validateWorkflowStep(s, i + 1));
 
   let maxCredits = 1;
   if (input.maxCredits !== undefined && input.maxCredits !== null) {
@@ -329,6 +402,9 @@ async function executeWorkflowRun(
   const lang: 'ar' | 'en' = language === 'en' ? 'en' : 'ar';
   let stepsDone = 0;
   let credits = 0;
+  // The summaries this run has actually recorded — the only text a later
+  // step's {{steps.N.summary}} reference may pipe (Phase 9, tranche 1).
+  const stepSummaries: string[] = [];
   // The honest default: a run that finishes its sequence is "completed";
   // anything that exits the loop early sets its own status and reason.
   let status: WorkflowRunStatus = 'completed';
@@ -336,11 +412,14 @@ async function executeWorkflowRun(
 
   for (let idx = 0; idx < workflow.steps.length; idx++) {
     const stepDef = workflow.steps[idx];
-    const requestJson = trimTo(JSON.stringify({ tool: stepDef.tool, input: stepDef.input }), WORKFLOW_LIMITS.request);
+    const resolvedInput = resolveStepReferences(stepDef.input, stepSummaries);
+    // The recorded request is the RESOLVED input — what actually ran.
+    const requestJson = trimTo(JSON.stringify({ tool: stepDef.tool, input: resolvedInput }), WORKFLOW_LIMITS.request);
     try {
-      const result = await runAgentTool(db, gateway, run.user_id, run.project_id, stepDef.tool, stepDef.input, lang, 'workflow_chat');
+      const result = await runAgentTool(db, gateway, run.user_id, run.project_id, stepDef.tool, resolvedInput, lang, 'workflow_chat');
       credits += result.cost;
       stepsDone++;
+      stepSummaries.push(result.summary);
       await insertStep(db, run.id, {
         idx, tool: stepDef.tool, status: 'ok', request: requestJson,
         summary: result.summary, cost_credits: result.cost, created_at: new Date().toISOString(),
