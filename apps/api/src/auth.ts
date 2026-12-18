@@ -2,6 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DataStore } from './store/types.js';
 import { HttpError } from './router.js';
 import { generateMfaSecret, mfaOtpauthUrl, verifyTotpCode } from './mfa.js';
+import { encryptSecret, decryptSecret, cannotDecryptMessage } from './crypto.js';
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -157,7 +158,10 @@ export async function enableUserMfa(db: DataStore, userId: number, secret: strin
   if (timestep === null) {
     throw new HttpError(400, 'Invalid secret or code');
   }
-  await db.run('UPDATE users SET mfa_secret = ?, mfa_last_timestep = ? WHERE id = ?', [trimmed, timestep, userId]);
+  // Encryption at rest (Phase 8, tranche 1): the stored secret is encrypted
+  // when NOVA_ENCRYPTION_KEY is set; without the key it stays as-is (the
+  // documented pre-tranche behavior).
+  await db.run('UPDATE users SET mfa_secret = ?, mfa_last_timestep = ? WHERE id = ?', [encryptSecret(trimmed), timestep, userId]);
   await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
     userId, 'user.mfa_enabled',
     `TOTP enabled for user ${userId}`,
@@ -178,7 +182,9 @@ export async function disableUserMfa(db: DataStore, userId: number, password: st
   if (!verifyPassword(password ?? '', row.password_hash)) {
     throw new HttpError(401, 'Invalid password');
   }
-  const timestep = verifyTotpCode(row.mfa_secret, code ?? '', now, row.mfa_last_timestep ?? undefined);
+  const storedSecret = decryptSecret(row.mfa_secret);
+  if (storedSecret === null) throw new HttpError(409, cannotDecryptMessage('the MFA secret'));
+  const timestep = verifyTotpCode(storedSecret, code ?? '', now, row.mfa_last_timestep ?? undefined);
   if (timestep === null) {
     throw new HttpError(400, 'Invalid code');
   }
@@ -226,7 +232,9 @@ export async function completeMfaLogin(
     await db.run('DELETE FROM mfa_challenges WHERE token = ?', [mfaToken]);
     throw new HttpError(401, 'MFA challenge expired — log in again');
   }
-  const timestep = verifyTotpCode(row.mfa_secret, code ?? '', now, row.mfa_last_timestep ?? undefined);
+  const storedSecret = decryptSecret(row.mfa_secret);
+  if (storedSecret === null) throw new HttpError(409, cannotDecryptMessage('the MFA secret'));
+  const timestep = verifyTotpCode(storedSecret, code ?? '', now, row.mfa_last_timestep ?? undefined);
   if (timestep === null) {
     const attempts = row.attempts + 1;
     if (attempts >= MFA_MAX_ATTEMPTS) {

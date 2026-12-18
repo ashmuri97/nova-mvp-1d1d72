@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { HttpError } from '../router.js';
 import type { DataStore } from '../store/types.js';
+import { encryptSecret } from '../crypto.js';
 
 /**
  * Agents & Automation, Phase 6 tranche 5: the integrations hub (OAuth).
@@ -16,8 +17,9 @@ import type { DataStore } from '../store/types.js';
  *   deployment the exchange fails and the honest answer is a 502, never a
  *   fabricated connection. The default exchange is real code — the only
  *   live-untested part is the provider's side of the handshake.
- * - Tokens are stored in the database AS-IS: this MVP has no encryption at
- *   rest and no automatic refresh. Stated, not hidden.
+ * - Tokens are stored as-is by default, with opt-in encryption at rest
+ *   when NOVA_ENCRYPTION_KEY is set (Phase 8, tranche 1; src/crypto.ts),
+ *   and no automatic refresh either way. Stated, not hidden.
  * - The `state` parameter binds a callback to the user who started the
  *   flow and is SINGLE-USE (cleared on completion), so a callback cannot
  *   be replayed or attached to another user's pending flow.
@@ -282,10 +284,13 @@ export async function completeIntegrationFlow(
     throw new HttpError(502, `token exchange failed: ${err instanceof Error ? err.message : 'unknown error'}`);
   }
 
+  // Encryption at rest (Phase 8, tranche 1): tokens are encrypted before they
+  // touch the database when NOVA_ENCRYPTION_KEY is set; nothing consumes
+  // them yet, and the listing never exposed them either way.
   const connectedAt = new Date().toISOString();
   await db.run(
     'UPDATE integrations SET status = ?, state = NULL, access_token = ?, refresh_token = ?, connected_at = ? WHERE id = ?',
-    ['connected', tokens.accessToken, tokens.refreshToken, connectedAt, row.id]
+    ['connected', encryptSecret(tokens.accessToken), tokens.refreshToken === null ? null : encryptSecret(tokens.refreshToken), connectedAt, row.id]
   );
   await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
     row.user_id, 'integration.connect', `integration ${row.id} ("${provider.id}") connected`,
