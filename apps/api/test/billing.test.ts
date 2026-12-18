@@ -335,7 +335,7 @@ test('billing over HTTP: audited adjustment, the plan registry, assignment and c
   const user = (await (await reg(`billing-2-${stamp}@nova.test`, 'المستخدم')).json()) as { token: string; user: { id: number } };
   const plansRes = await fetch(`${base}/api/plans`, { headers: authJson(user.token) });
   assert.equal(plansRes.status, 200);
-  const plansBody = (await plansRes.json()) as { plans: Array<{ name: string; monthlyCredits: number }> };
+  const plansBody = (await plansRes.json()) as { plans: Array<{ id: number; name: string; monthlyCredits: number }> };
   assert.deepEqual(plansBody.plans.map((p) => p.name), ['free', 'pro']);
   const pro = plansBody.plans.find((p) => p.name === 'pro')!;
 
