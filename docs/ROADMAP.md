@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 is COMPLETE below; Phase 8 "Quality & Security" is underway: encryption at rest below is merged; remaining Phase 8 tranches: upload malware scanning, CSRF/origin hardening, CI hardening)
+(Phase 7 is COMPLETE below; Phase 8 "Quality & Security" is underway: encryption at rest and upload malware scanning below are merged; remaining Phase 8 tranches: CSRF/origin hardening, CI hardening)
+
+## Done — Phase 8 (Quality & Security, tranche 2)
+
+- ✓ Upload malware scanning (`src/uploadscan.ts`, NO migration) — a boundary check on the single upload surface (`POST /api/projects/:id/files`), run on the decoded bytes BEFORE any text extraction, insertion or workflow dispatch. Two named checks: the EICAR standard antivirus-test signature anywhere in the buffer, and native executable headers (PE "MZ", ELF, Mach-O in every endianness variant plus fat binaries) by magic bytes at offset 0. A refusal answers a NAMED 422, stores NOTHING, and is audited (`file.upload_rejected`, naming the file and project) — attempts are visible, never silently dropped. Legitimate textual uploads and non-executable binaries (PNG, zip/DOCX containers) behave exactly as before. Honest scope: signature + magic-byte checks ONLY — no antivirus engine, no heuristic analysis, no archive unpacking, no sandbox detonation; magic bytes are checked at offset 0 only (an executable hidden mid-file passes — stated, not hidden); and the raw bytes were never stored, executed or served anyway, so the residual exposure is the extracted text and its downstream model consumption, both unchanged. (ADR-029, tests in `test/uploadscan.test.ts`.)
 
 ## Done — Phase 8 (Quality & Security, tranche 1)
 
@@ -182,5 +186,8 @@ Known Phase-2 limitations (honest):
 - Encryption at rest (opt-in, app-layer AES-256-GCM for TOTP secrets, OAuth
   tokens and backup dumps — tranche 1 above; no full-database encryption,
   honestly)
-- Upload malware scanning, CSRF/origin hardening, CI hardening (remaining
-  tranches, not built yet, honestly)
+- Upload malware scanning (boundary check on the single upload surface:
+  EICAR test signature + native executable magic bytes, audited named 422
+  refusals, no antivirus-engine claims — tranche 2 above)
+- CSRF/origin hardening, CI hardening (remaining tranches, not built yet,
+  honestly)
