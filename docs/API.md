@@ -730,3 +730,28 @@ A READ-ONLY console for platform administrators. Every route below requires a se
 (admin session required) The platform's RECORDED failures, newest first, merged and `kind`-labeled: `agent_run` (agent runs with status `failed`), `workflow_run` (workflow runs with status `failed`) and `schedule_fire` (`schedule.fire` audit rows whose detail says the fire failed). Each row carries `kind`, `id`, `user_id`, `project_id` (null for schedule fires), `name` (the agent/workflow name), `reason` (the recorded reason or audit detail) and `created_at`. Same pagination caps as the users view.
 
 Honest limitations: this is a READ-ONLY console — it mutates nothing and offers no user management beyond visibility (no promotion, suspension, deletion or credit adjustments; those belong to later tranches); "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); there is no rate limiting on these routes yet (a later Phase 7 tranche); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
+
+## Rate limiting — Phase 7 (tranche 2)
+
+Every guarded route consumes from a fixed-window, per-minute budget before anything else runs. There is nothing new to call — this section documents the 429s the existing routes can now answer.
+
+Two tiers, both configured live per request through the environment (`0` disables a tier explicitly; an invalid value falls back to the default, never disabling protection silently):
+
+- **auth tier** — `NOVA_RATE_LIMIT_AUTH_PER_MIN` (default 10), keyed by client IP: guards `POST /api/auth/register` and `POST /api/auth/login` with ONE shared bucket per IP, so alternating the two endpoints gains nothing. The guard runs BEFORE validation: an invalid registration (400) still consumes the IP's budget.
+- **api tier** — `NOVA_RATE_LIMIT_API_PER_MIN` (default 120), keyed by user id: enforced inside `withAuth` AFTER successful authentication. Every authenticated route shares this one bucket. An invalid or missing token answers the usual `401 Authentication required` and consumes nothing — the limits never shadow authentication.
+
+### The 429 body
+
+```json
+{ "error": "rate limit exceeded — try again in 42 seconds" }
+```
+
+The retry seconds are the window remainder, carried in the message (there is no `Retry-After` header yet — stated, not hidden). The message is English, like every other server error; the web client surfaces it in its toasts as-is.
+
+### How the key is chosen
+
+`clientIp` takes the first `X-Forwarded-For` value, else the socket's remote address, else the literal `unknown` — never an invented IP. Honest limit: unless the deployment's proxy sanitizes `X-Forwarded-For`, a client can forge the per-IP key; the per-user tier is keyed by user id and unaffected.
+
+### Honest limitations
+
+In-memory per process: a restart resets every window, and running multiple API processes multiplies every limit (each process keeps its own counters). Fixed window, not sliding: a burst at a window rollover can reach up to 2x the limit across two adjacent windows. One shared per-user bucket across ALL authenticated routes (no per-route weights), admin routes included (no separate admin tier). Internal scheduler fires are not HTTP requests and consume nothing. The counters are not exposed on any route (no rate-limit headers, no status endpoint).

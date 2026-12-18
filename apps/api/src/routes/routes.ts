@@ -46,6 +46,7 @@ import { exportXlsx } from '../exports/xlsx.js';
 import { exportPdf } from '../exports/pdf.js';
 import { renderDeckPdf } from '../exports/deck.js';
 import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userSpend, projectSpend } from '../budget.js';
+import { enforceRateLimit, clientIp } from '../ratelimit.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
 
@@ -76,6 +77,10 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     }
     const user = await authenticate(db, token);
     if (!user) throw new HttpError(401, 'Authentication required');
+    // A valid session consumes the user's budget (in-memory fixed window;
+    // see ratelimit.ts). An invalid token answered 401 above and consumed
+    // nothing: the limits never shadow authentication.
+    enforceRateLimit('api', 'user:' + user.id);
     ctx.userId = user.id;
     return user;
   };
@@ -113,6 +118,10 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
 
   // ---------- auth ----------
   router.post('/api/auth/register', async (ctx) => {
+    // The anonymous surface has no session to key on, so register and login
+    // share one per-IP budget (see ratelimit.ts): alternating endpoints
+    // gains nothing. Invalid input still consumes — the guard runs first.
+    enforceRateLimit('auth', 'ip:' + clientIp(ctx));
     const b = ctx.body as { email?: string; password?: string; name?: string };
     const user = await registerUser(db, b.email ?? '', b.password ?? '', b.name ?? '');
     const login = await loginUser(db, b.email ?? '', b.password ?? '');
@@ -121,6 +130,8 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   });
 
   router.post('/api/auth/login', async (ctx) => {
+    // Shares the register budget on purpose (see ratelimit.ts).
+    enforceRateLimit('auth', 'ip:' + clientIp(ctx));
     const b = ctx.body as { email?: string; password?: string };
     return loginUser(db, b.email ?? '', b.password ?? '');
   });
