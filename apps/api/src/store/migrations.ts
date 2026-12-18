@@ -552,6 +552,41 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS integrations (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider_id TEXT NOT NULL, status TEXT NOT NULL, state TEXT, redirect_uri TEXT NOT NULL, access_token TEXT, refresh_token TEXT, scopes TEXT NOT NULL, connected_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(user_id, provider_id)); CREATE INDEX IF NOT EXISTS idx_integrations_state ON integrations(state);",
     ],
   },
+  {
+    version: 12,
+    name: 'mfa-totp',
+    // Multi-factor authentication (Phase 7, tranche 3): a per-user TOTP
+    // secret (base32, authenticator-compatible) plus the last accepted
+    // timestep so a used code cannot be replayed within its drift window.
+    // Login for an MFA-enabled user never creates a session directly: it
+    // issues a short-lived, attempt-capped, single-use challenge row.
+    // Idempotent like migrations 1-4: a pre-ledger database re-converges
+    // without touching data (ALTER guards + IF NOT EXISTS).
+    sqliteProcedural: (db: DatabaseSync) => {
+      const userCols = (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name);
+      if (!userCols.includes('mfa_secret')) {
+        db.exec('ALTER TABLE users ADD COLUMN mfa_secret TEXT;');
+      }
+      if (!userCols.includes('mfa_last_timestep')) {
+        db.exec('ALTER TABLE users ADD COLUMN mfa_last_timestep INTEGER;');
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS mfa_challenges (
+          token TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges(user_id);
+      `);
+    },
+    postgresSql: [
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret TEXT;',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_last_timestep BIGINT;',
+      "CREATE TABLE IF NOT EXISTS mfa_challenges (token TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges(user_id);",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;

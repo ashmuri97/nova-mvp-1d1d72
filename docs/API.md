@@ -755,3 +755,45 @@ The retry seconds are the window remainder, carried in the message (there is no 
 ### Honest limitations
 
 In-memory per process: a restart resets every window, and running multiple API processes multiplies every limit (each process keeps its own counters). Fixed window, not sliding: a burst at a window rollover can reach up to 2x the limit across two adjacent windows. One shared per-user bucket across ALL authenticated routes (no per-route weights), admin routes included (no separate admin tier). Internal scheduler fires are not HTTP requests and consume nothing. The counters are not exposed on any route (no rate-limit headers, no status endpoint).
+
+## Multi-factor authentication (TOTP) — Phase 7 (tranche 3)
+
+Standard TOTP (RFC 6238: HMAC-SHA1, 6 digits, 30-second steps) — compatible with Google Authenticator, Aegis, 1Password and every RFC-compliant app. No new calling conventions beyond the endpoints below; the login response for an MFA account changes shape.
+
+### GET /api/auth/mfa/status
+
+(session required) `{ "enabled": true | false }` — a boolean only; the secret is never included in any response.
+
+### POST /api/auth/mfa/setup
+
+(session required) Starts enrollment — nothing is stored yet. Returns `{ secret, otpauthUrl }`: a 160-bit base32 secret and its `otpauth://` URL for manual entry in an authenticator app (NOVA renders no QR code — the web client shows both strings).
+
+### POST /api/auth/mfa/enable
+
+(session required) `{ secret, code }` — verifies a live code for that exact secret and only then stores it. `400 Invalid secret or code` refuses without storing anything. Audited as `user.mfa_enabled`.
+
+### POST /api/auth/mfa/disable
+
+(session required) `{ password, code }` — BOTH are required: a hijacked session alone cannot remove the second factor. `401 Invalid password` or `400 Invalid code` keep the factor enabled. Audited as `user.mfa_disabled`.
+
+### The two-step login
+
+When the account has MFA enabled, `POST /api/auth/login` answers:
+
+```json
+{ "mfaRequired": true, "mfaToken": "<64-hex challenge>" }
+```
+
+and NEVER a session token. Exchange the challenge at `POST /api/auth/mfa/verify` `{ mfaToken, code }`:
+
+- `200` → `{ token, user }` — the ordinary session, usable everywhere.
+- `400 Invalid code` — the code is wrong or already spent; the challenge survives with one attempt burned.
+- `401 Too many invalid codes — log in again` — the 5th invalid code kills the challenge.
+- `401 MFA challenge expired — log in again` — challenges live 5 minutes.
+- `401 Invalid MFA challenge` — unknown, spent or deleted token.
+
+The challenge token authenticates nothing by itself (`/api/me` with it answers 401). Codes are accepted with a drift of exactly ±1 step (30 seconds each side) and are replay-guarded: a spent code never works again inside its window, so two logins within the same 30-second step need the next code.
+
+### Honest limitations
+
+TOTP only — no SMS, push or WebAuthn. No backup/recovery codes: losing the authenticator loses the account; the documented recovery path is direct database access (`UPDATE users SET mfa_secret = NULL, mfa_last_timestep = NULL WHERE id = ...`) by an operator, never an in-product pretense. The secret is stored as-is (no encryption at rest, like the OAuth tokens). `/api/auth/mfa/verify` sits on the per-IP auth rate-limit budget with register and login. Admins have no user-MFA management (the console stays read-only).
