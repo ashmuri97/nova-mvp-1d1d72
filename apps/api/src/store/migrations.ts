@@ -680,6 +680,36 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "INSERT INTO plans (name, monthly_credits, price_display) VALUES ('free', 1000, '0'), ('pro', 10000, '10 USD / month') ON CONFLICT (name) DO NOTHING;",
     ],
   },
+  {
+    version: 15,
+    name: 'backups',
+    // Backups (Phase 7, tranche 6): the history of backup attempts — manual
+    // (an audited admin action) or scheduled (the opt-in in-process timer).
+    // The dump FILES live on the filesystem (NOVA_BACKUP_DIR), never in the
+    // database: this table is only the index, and it is deliberately excluded
+    // from dumps themselves (restoring a snapshot does not resurrect stale
+    // backup history). Pure CREATE IF NOT EXISTS, no ALTERs — like every
+    // migration since 12, a pre-existing database converges untouched.
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS backups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled')),
+        status TEXT NOT NULL CHECK (status IN ('completed', 'failed')),
+        file_name TEXT NOT NULL DEFAULT '',
+        tables_count INTEGER NOT NULL DEFAULT 0,
+        rows_count INTEGER NOT NULL DEFAULT 0,
+        bytes INTEGER NOT NULL DEFAULT 0,
+        error TEXT NOT NULL DEFAULT '',
+        actor_id INTEGER,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS backups (id BIGSERIAL PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled')), status TEXT NOT NULL CHECK (status IN ('completed', 'failed')), file_name TEXT NOT NULL DEFAULT '', tables_count BIGINT NOT NULL DEFAULT 0, rows_count BIGINT NOT NULL DEFAULT 0, bytes BIGINT NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', actor_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;
