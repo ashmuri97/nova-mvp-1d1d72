@@ -711,7 +711,7 @@ Honest limitations: tokens (access and refresh) are stored in the database AS-IS
 
 A READ-ONLY console for platform administrators. Every route below requires a session AND the administrator role; anyone else answers **403** `Admin access required`, and anonymous requests answer 401 as usual.
 
-**Who is an administrator.** The `users.role` column (which exists since migration 1) marks admins: `role = 'admin'`. Bootstrap: the **first user registered on an empty database** becomes the administrator, audited as `user.became_admin` ("bootstrapped as the first administrator"). Every registration after that is a plain `user`. On a database that already has users nobody is promoted automatically, and promoting an existing user is NOT part of this tranche (RBAC/teams is a later Phase 7 tranche) — a deployment grants it with a direct SQL UPDATE (`UPDATE users SET role = 'admin' WHERE email = '…'`), stated here rather than pretended.
+**Who is an administrator.** The `users.role` column (which exists since migration 1) marks admins: `role = 'admin'`. Bootstrap: the **first user registered on an empty database** becomes the administrator, audited as `user.became_admin` ("bootstrapped as the first administrator"). Every registration after that is a plain `user`. On a database that already has users nobody is promoted automatically; promoting or demoting an existing user now has a real audited endpoint (`POST /api/admin/users/:id/role`, the RBAC/teams tranche below) — the old documented direct-SQL-UPDATE path is superseded, and a demotion may never leave the platform without an administrator.
 
 ### GET /api/admin/overview
 
@@ -729,7 +729,7 @@ A READ-ONLY console for platform administrators. Every route below requires a se
 
 (admin session required) The platform's RECORDED failures, newest first, merged and `kind`-labeled: `agent_run` (agent runs with status `failed`), `workflow_run` (workflow runs with status `failed`) and `schedule_fire` (`schedule.fire` audit rows whose detail says the fire failed). Each row carries `kind`, `id`, `user_id`, `project_id` (null for schedule fires), `name` (the agent/workflow name), `reason` (the recorded reason or audit detail) and `created_at`. Same pagination caps as the users view.
 
-Honest limitations: this is a READ-ONLY console — it mutates nothing and offers no user management beyond visibility (no promotion, suspension, deletion or credit adjustments; those belong to later tranches); "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); there is no rate limiting on these routes yet (a later Phase 7 tranche); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
+Honest limitations: the console itself is a READ-ONLY view — its only mutation is role management (`POST /api/admin/users/:id/role`, tranche 4 below); there is still no suspension, deletion or credit adjustment; "errors" are exactly the failures the platform records — failed agent runs, failed workflow runs and failed schedule fires — NOT a general application error log (none exists; rejected/stopped/pending runs are deliberate states and never appear); these routes sit on the shared per-user api rate-limit tier (tranche 2; no separate admin tier); and the overview is computed live from SQL aggregates on every request — no caching and no historical snapshots.
 
 ## Rate limiting — Phase 7 (tranche 2)
 
@@ -797,3 +797,65 @@ The challenge token authenticates nothing by itself (`/api/me` with it answers 4
 ### Honest limitations
 
 TOTP only — no SMS, push or WebAuthn. No backup/recovery codes: losing the authenticator loses the account; the documented recovery path is direct database access (`UPDATE users SET mfa_secret = NULL, mfa_last_timestep = NULL WHERE id = ...`) by an operator, never an in-product pretense. The secret is stored as-is (no encryption at rest, like the OAuth tokens). `/api/auth/mfa/verify` sits on the per-IP auth rate-limit budget with register and login. Admins have no user-MFA management (the console stays read-only).
+
+## RBAC & teams — Phase 7 (tranche 4)
+
+Two things, honestly scoped: **role management** — the audited path that replaces the documented direct-SQL-UPDATE promotion — and **teams**: single-tenant named groups with read-only project sharing. Migration 13 (`rbac-teams`) adds the `teams`, `team_members` (UNIQUE per team+user, role `owner`/`member`) and `project_shares` (UNIQUE per project+team) tables.
+
+**Roles.** NOVA keeps exactly the two roles migration 1 shipped (`admin`, `user`); no third role, no fine-grained permission matrix. Authorization is read LIVE from `users.role` per request: a demoted admin's existing sessions keep working but lose admin power immediately.
+
+### POST /api/admin/users/:id/role
+
+(admin session required) `{ role }` — sets the target user's platform role to `admin` or `user`. Every accepted change is audited as `user.role_changed` (`actor <id> set role of user <id> (email) from '<old>' to '<new>'`). Answers: `400 Role must be admin or user` for any other value; `400 User already has the role '…'` (a change must be a change); `404 User not found`; and `409 Cannot demote the last administrator` — an admin may step down (demoting themselves) only while another admin remains, so the platform can never end up without an administrator. Non-admins answer 403 as on every admin route.
+
+### POST /api/teams
+
+(session required) `{ name, description }` — creates a team; the creator becomes its single `owner` member. `400 Team name is required` / `400 Team name must be at most 200 characters`. Audited as `team.create`.
+
+### GET /api/teams
+
+(session required) `{ teams }` — the caller's teams only: `id`, `name`, `description`, `myRole` (`owner`/`member`), `memberCount`, `sharedProjectCount`, `createdAt`. A team the user is not in appears nowhere.
+
+### GET /api/teams/:id
+
+(session required, member or owner only — everyone else answers 404 `Team not found`) `{ id, name, description, myRole, members }` (each `id`, `email`, `name`, `role`, `joinedAt`) `and sharedProjects` (each `id`, `name`, `ownerId`, `ownerEmail`, `sharedAt`).
+
+### POST /api/teams/:id/members
+
+(owner only) `{ email }` — adds an ALREADY-REGISTERED user as a member; there are no email invitations and no signup flow. `400 Invalid email address`; `404 No registered user with this email`; `409 User is already a member of this team`; `403 Only the team owner can do this` for members. Audited as `team.member_added`.
+
+### DELETE /api/teams/:id/members/:userId
+
+(owner only) Removes a member; `404 Member not found`; the owner cannot be removed — `400 The team owner cannot be removed` (ownership transfer is not built; delete the team instead). Audited as `team.member_removed`.
+
+### POST /api/teams/:id/leave
+
+(member only; `400 The team owner cannot leave — delete the team instead`) The member removes themselves. Audited as `team.member_left`.
+
+### DELETE /api/teams/:id
+
+(owner only) Deletes the team WITH its memberships and its project shares — a share cannot outlive the team that granted it. Audited as `team.delete`.
+
+### POST /api/projects/:id/shares
+
+(project owner only) `{ teamId }` — shares the project read-only with a team the sharer belongs to. The sharer must BOTH own the project (`404 Project not found` otherwise) AND be a member of the team (`403 You are not a member of this team`; `404 Team not found`). `409 Project already shared with this team`. Audited as `project.share`.
+
+### DELETE /api/projects/:id/shares/:teamId
+
+(project owner only) Removes the share; `404 Share not found`. Audited as `project.unshare`.
+
+### What a shared member can actually read
+
+Exactly three read paths open to members, each answering an `access: "owner" | "member"` field so clients can render members read-only:
+
+- `GET /api/projects/:id` — the project row plus `access` (members see the same fields; outsiders 404 as before).
+- `GET /api/projects/:id/artifacts` — `{ access, artifacts }`, the artifact list.
+- `GET /api/artifacts/:id/download` and `GET /api/artifacts/:id/export/:format` — downloading and exporting (md/docx/pdf/xlsx).
+
+Everything else stays owner-only: chat, memory, files, image and deck generation, code runs, agents, workflows, triggers, schedules, VCS, and every mutation (`GET /api/artifacts/:id` detail and version creation included). A shared member cannot rename, run, edit or export anything that mutates — sharing is read-only by construction, not by convention.
+
+The web client gained a teams page (create team, members, share/unshare, a read-only shared-project view) and the admin users table gained promote/demote buttons (confirm dialog; the server enforces the same rules).
+
+### Honest limitations
+
+Two roles only — no third role, no per-permission grants, no per-route RBAC beyond owner/member/admin. A team has exactly ONE owner (the creator); ownership transfer is not built — the owner must delete the team or stay. Membership is by existing account only — no invitations, no signup links. Sharing is read-only and limited to the project view, its artifact list and artifact downloads/exports — no chat, no runs, no file contents; conversation-owned artifacts are never reachable through a share. Teams are single-tenant groups, NOT multi-tenant organizations: a team owns nothing, and the platform remains one deployment for everyone. Role changes and team routes sit on the shared per-user api rate-limit tier. The console's role management cannot demote the last administrator (a direct SQL UPDATE can — that is the operator's escape hatch, documented here rather than pretended away).
