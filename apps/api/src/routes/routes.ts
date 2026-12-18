@@ -1,5 +1,8 @@
 import { Router, HttpError, RequestContext } from '../router.js';
-import { registerUser, loginUser, logout, authenticate, requireAuth, getUserById } from '../auth.js';
+import {
+  registerUser, logout, authenticate, requireAuth, getUserById, verifyLoginCredentials, createSession,
+  getMfaEnabled, newMfaEnrollment, enableUserMfa, disableUserMfa, startMfaLogin, completeMfaLogin,
+} from '../auth.js';
 import { DataStore } from '../store/types.js';
 import { migrationStatus } from '../store/migrations.js';
 import { ModelGateway } from '../gateway/registry.js';
@@ -124,16 +127,58 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     enforceRateLimit('auth', 'ip:' + clientIp(ctx));
     const b = ctx.body as { email?: string; password?: string; name?: string };
     const user = await registerUser(db, b.email ?? '', b.password ?? '', b.name ?? '');
-    const login = await loginUser(db, b.email ?? '', b.password ?? '');
+    // A just-created account cannot have MFA (nothing enrolled it yet), so
+    // the session is issued directly — no second factor to step through.
+    const token = await createSession(db, user.id);
     await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [user.id, 'user.register', user.email]);
-    return { token: login.token, user };
+    return { token, user };
   });
 
   router.post('/api/auth/login', async (ctx) => {
     // Shares the register budget on purpose (see ratelimit.ts).
     enforceRateLimit('auth', 'ip:' + clientIp(ctx));
     const b = ctx.body as { email?: string; password?: string };
-    return loginUser(db, b.email ?? '', b.password ?? '');
+    const creds = await verifyLoginCredentials(db, b.email ?? '', b.password ?? '');
+    if (creds.mfaSecret !== null) {
+      // Password proven, factor two pending: no session is created here, only
+      // a short-lived, attempt-capped challenge the client exchanges at
+      // /api/auth/mfa/verify with a live TOTP code.
+      return { mfaRequired: true, mfaToken: await startMfaLogin(db, creds.id) };
+    }
+    return { token: await createSession(db, creds.id), user: await getUserById(db, creds.id) };
+  });
+
+  // ---------- MFA (Phase 7, tranche 3 — TOTP; see src/mfa.ts) ----------
+  router.post('/api/auth/mfa/verify', async (ctx) => {
+    // Anonymous post-password surface: the challenge itself proves the
+    // password, so this stays on the per-IP auth budget with the rest.
+    enforceRateLimit('auth', 'ip:' + clientIp(ctx));
+    const b = ctx.body as { mfaToken?: string; code?: string };
+    return completeMfaLogin(db, b.mfaToken ?? '', b.code ?? '');
+  });
+
+  router.get('/api/auth/mfa/status', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { enabled: await getMfaEnabled(db, user.id) };
+  });
+
+  router.post('/api/auth/mfa/setup', async (ctx) => {
+    const user = await withAuth(ctx);
+    return newMfaEnrollment(user.email);
+  });
+
+  router.post('/api/auth/mfa/enable', async (ctx) => {
+    const user = await withAuth(ctx);
+    const b = ctx.body as { secret?: string; code?: string };
+    await enableUserMfa(db, user.id, b.secret ?? '', b.code ?? '');
+    return { enabled: true };
+  });
+
+  router.post('/api/auth/mfa/disable', async (ctx) => {
+    const user = await withAuth(ctx);
+    const b = ctx.body as { password?: string; code?: string };
+    await disableUserMfa(db, user.id, b.password ?? '', b.code ?? '');
+    return { enabled: false };
   });
 
   router.post('/api/auth/logout', async (ctx) => {
