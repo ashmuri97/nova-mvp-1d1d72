@@ -36,7 +36,7 @@ Download/export endpoints also accept `?token=<token>` as a query parameter (GET
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/projects/:id/files` | `{name, mime, contentBase64}` ≤ 8 MB; text/CSV/JSON/PDF text extraction |
+| POST | `/api/projects/:id/files` | `{name, mime, contentBase64}` ≤ 8 MB; malware boundary check (EICAR signature + executable magic → audited `422`, nothing stored — Phase 8, tranche 2); text/CSV/JSON/PDF text extraction |
 | GET | `/api/projects/:id/files` | list with `extracted_chars` |
 | GET | `/api/files/:id` | `{name, mime, text}` |
 | DELETE | `/api/files/:id` | owner only |
@@ -965,3 +965,14 @@ Opt-in, application-layer AES-256-GCM (`src/crypto.ts`, zero dependencies) for t
 The key is a 64-char hex string (the raw 32-byte key) or any other non-empty string, treated as a passphrase and stretched with scrypt and a fixed versioned salt (`nova-at-rest-v1`), cached per value. Decryption fails closed (GCM tag): tampering, a wrong key and a missing key are indistinguishable from the inside and all answer the same honest null → named 409. Existing plaintext values pass through untouched forever (no migration, by design).
 
 Honest scope: application-layer protection of the listed fields ONLY — no full-database encryption (SQLite `PRAGMA key` / Postgres TDE remain the operator's job), session tokens and password hashes are deliberately not covered (bearer rows with TTLs / one-way hashes), no key rotation API (rotating means decrypting and rewriting by hand), no KMS, no HSM, and the same key protects every listed field (no per-field keys).
+
+## Upload malware scanning — Phase 8 (tranche 2)
+
+The single upload surface (`POST /api/projects/:id/files`) scans every decoded buffer BEFORE any text extraction, insertion or workflow dispatch (`src/uploadscan.ts`, zero dependencies). Two named checks:
+
+- **The EICAR standard antivirus-test signature**, matched anywhere in the buffer — the canonical industry proof that a scanner is actually wired in, not a claim.
+- **Native executable headers** — PE ("MZ"), ELF, Mach-O in every endianness variant plus fat binaries — by magic bytes at offset 0. A file claiming a textual MIME but carrying an executable header is a disguise or a mistake; this platform keeps extracted text only and has no use for native executables.
+
+A refusal answers a named `422` with the reason as the error message, stores NOTHING (no file row), and writes an audited `file.upload_rejected` row naming the file and project — attempts are visible in the audit trail, never silently dropped. Legitimate textual uploads and non-executable binaries (PNG, zip/DOCX containers) behave exactly as before.
+
+Honest scope: signature + magic-byte checks ONLY, not an antivirus engine — no heuristic analysis, no archive unpacking (zip/DOCX stay legal containers), no sandbox detonation, no database of wild malware. Magic bytes are checked at offset 0 only (an executable hidden mid-file passes — stated, not hidden; the bytes are dropped after text extraction anyway, and the extracted TEXT of a binary payload is inert). The raw bytes were never stored, executed or served anyway, so the residual exposure is the extracted text and its downstream model consumption, both unchanged by this check.

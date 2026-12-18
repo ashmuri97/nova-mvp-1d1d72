@@ -12,6 +12,7 @@ import {
   getVersionContentReadable, deleteArtifact,
 } from '../artifacts/artifacts.js';
 import { searchProjectKnowledge } from '../search/search.js';
+import { scanUpload } from '../uploadscan.js';
 import { generateProjectImage, listProjectImages, getImageArtifactPng, editProjectImage } from '../creative/images.js';
 import { runProjectCode } from '../devstudio/service.js';
 import { analyzeRepository, listProjectAnalyses } from '../devstudio/analysis.js';
@@ -378,6 +379,18 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     if (!b.contentBase64) throw new HttpError(400, 'File content is required');
     const buf = Buffer.from(b.contentBase64, 'base64');
     if (buf.length > 8 * 1024 * 1024) throw new HttpError(413, 'File exceeds 8MB limit');
+
+    // Upload malware scanning (Phase 8, tranche 2): a boundary check on the
+    // decoded bytes BEFORE any extraction, insertion or workflow dispatch —
+    // the EICAR test signature and native executable headers answer a named
+    // 422, nothing is stored, and the refusal itself is audited.
+    const scanReason = scanUpload(buf);
+    if (scanReason) {
+      await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+        user.id, 'file.upload_rejected', `${scanReason} (file "${name}", project ${project.id})`,
+      ]);
+      throw new HttpError(422, scanReason);
+    }
 
     let text = '';
     const mime = b.mime ?? 'application/octet-stream';
