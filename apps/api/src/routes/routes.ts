@@ -58,6 +58,9 @@ import {
 import {
   listPlans, assignPlan, cancelPlan, adjustCredits, creditSummary,
 } from '../billing.js';
+import {
+  createBackup, listBackups, getBackupFile, restoreBackup, deleteBackup,
+} from '../backups.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
 
@@ -1272,6 +1275,44 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const user = await withAuth(ctx);
     await requireAdmin(db, user.id);
     return cancelPlan(db, user.id, Number(ctx.params.id));
+  });
+
+  // ---------- backups (Phase 7, tranche 6) ----------
+  // Logical JSON dumps of every application table, written to the server's
+  // filesystem (NOVA_BACKUP_DIR). Manual creation and restore are audited
+  // admin actions; restore is an exact snapshot in one transaction (never a
+  // merge). Honest limits: same disk as the database (no replication), the
+  // scheduled timer is opt-in and in-process, and these routes sit on the
+  // shared per-user rate-limit tier.
+  router.post('/api/admin/backups', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return createBackup(db, 'manual', user.id);
+  });
+
+  router.get('/api/admin/backups', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return { backups: await listBackups(db) };
+  });
+
+  router.get('/api/admin/backups/:id/download', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    const { meta, json } = await getBackupFile(db, Number(ctx.params.id));
+    sendDownload(ctx, Buffer.from(json, 'utf8'), 'application/json; charset=utf-8', meta.fileName);
+  });
+
+  router.post('/api/admin/backups/:id/restore', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return restoreBackup(db, user.id, Number(ctx.params.id));
+  });
+
+  router.delete('/api/admin/backups/:id', async (ctx) => {
+    const user = await withAuth(ctx);
+    await requireAdmin(db, user.id);
+    return deleteBackup(db, user.id, Number(ctx.params.id));
   });
 
   return router;

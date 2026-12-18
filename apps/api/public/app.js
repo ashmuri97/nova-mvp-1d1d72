@@ -135,7 +135,7 @@ const I18N = {
     authorize: 'تفويض', authorizing: 'جارٍ إنشاء الرابط…', revokeIntegration: 'إلغاء الربط',
     connectedBadge: 'مرتبط', pendingBadge: 'بانتظار التفويض', notConfigured: 'غير مُهيَّأ',
     openAuthorization: 'افتح رابط التفويض لإكمال الربط (الربط يكتمل في الخادم عند عودة المزوّد برمز التفويض)',
-    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. التعديلات: إدارة الأدوار (شريحة 4) مع سجل تدقيق لكل تغيير ولا يمكن تنزيل آخر مدير أبداً، وتعديل الرصيد وتعيين الخطط (شريحة 5): التعديل يستلزم سبباً ولا يمكن أن يجعل الرصيد سالباً، وتعيين خطة يمنح شهرها الأول فوراً ويتجدد آلياً كل 30 يوماً.',
+    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. التعديلات: إدارة الأدوار (شريحة 4) مع سجل تدقيق لكل تغيير ولا يمكن تنزيل آخر مدير أبداً، وتعديل الرصيد وتعيين الخطط (شريحة 5): التعديل يستلزم سبباً ولا يمكن أن يجعل الرصيد سالباً، وتعيين خطة يمنح شهرها الأول فوراً ويتجدد آلياً كل 30 يوماً، والنسخ الاحتياطي (شريحة 6): إنشاء واستعادة وحذف مدقَّقة، والاستعادة لقطة كاملة تحل محل كل البيانات.',
     adminUsers: 'المستخدمون', adminErrors: 'الأعطال المسجَّلة', totalUsers: 'المستخدمون', adminsCount: 'المديرون',
     totalProjects: 'المشاريع', platformSpend: 'إجمالي التكلفة (رصيد)', failedRuns: 'مسارات فاشلة', scheduleFailures: 'إشعالات جدولة فاشلة',
     lastActivity: 'آخر نشاط', noErrors: 'لا أعطال مسجَّلة', adminBadge: 'مدير', schemaUpToDate: 'المخطط محدَّث', schemaPending: 'مخططات معلَّقة',
@@ -151,6 +151,11 @@ const I18N = {
     creditKindAdjustment: 'تعديل إداري', creditKindPlan: 'منحة خطة', creditKindRenewal: 'تجديد خطة',
     planLabel: 'الخطة', adjustCredits: 'تعديل الرصيد', adjustAmount: 'المقدار (قد يكون سالباً)', invalidAmount: 'مقدار غير صالح',
     toastCreditsAdjusted: 'تم تعديل الرصيد', toastPlanChanged: 'تم تغيير الخطة', assignPlan: 'تعيين خطة', cancelPlan: 'إلغاء الخطة',
+    backups: 'النسخ الاحتياطي', backupsHint: 'نسخة احتياطية هي ملف JSON يضم كل جدول في قاعدة البيانات، على القرص نفسه (لا نسخ خارجي). الاستعادة لقطة كاملة بمعاملة واحدة، وليست دمجاً؛ قد تُخرجك جلسة أقدم من النسخة.', createBackup: 'إنشاء نسخة الآن', noBackups: 'لا نسخ احتياطية بعد',
+    backupKindManual: 'يدوية', backupKindScheduled: 'مجدولة', backupStatusCompleted: 'مكتملة', backupStatusFailed: 'فاشلة',
+    tablesLabel: 'الجداول', rowsLabel: 'الصفوف', sizeLabel: 'الحجم',
+    restoreBackup: 'استعادة', confirmRestore: 'استعادة هذه النسخة؟ ستحل محل كل البيانات الحالية (أعمدة الإدارة قد تُسجَّل خروجك إن كانت جلستك أحدث من النسخة).', toastBackupRestored: 'تمت الاستعادة',
+    deleteBackup: 'حذف', confirmDeleteBackup: 'حذف هذه النسخة الاحتياطية وملفها من القرص؟', toastBackupDeleted: 'تم حذف النسخة', toastBackupCreated: 'تم إنشاء النسخة', toastBackupFailed: 'فشل إنشاء النسخة',
     sharedProjects: 'المشاريع المشتركة', noSharedProjects: 'لا مشاريع مشتركة مع هذا الفريق.', projectOwner: 'المالك',
     viewShared: 'عرض', unshare: 'إلغاء المشاركة', shareProject: 'شارك مشروعك', shareBtn: 'مشاركة', shareHint: 'المشاركة قراءة فقط، وتتطلب أن تكون مالك المشروع وعضواً في الفريق.',
     readOnlyBadge: 'قراءة فقط', status: 'الحالة',
@@ -271,7 +276,7 @@ const I18N = {
     authorize: 'Authorize', authorizing: 'Building the link…', revokeIntegration: 'Revoke',
     connectedBadge: 'connected', pendingBadge: 'pending authorization', notConfigured: 'not configured',
     openAuthorization: 'Open the authorization link to finish connecting (the connection completes server-side when the provider redirects back with the code)',
-    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. Its mutations: role management (tranche 4, every change audited, the last administrator can never be demoted) plus credit adjustment and plan assignment (tranche 5) — an adjustment requires a reason and can never leave a negative balance, and assigning a plan grants its first month immediately and renews every 30 days.',
+    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. Its mutations: role management (tranche 4, every change audited, the last administrator can never be demoted) plus credit adjustment and plan assignment (tranche 5) — an adjustment requires a reason and can never leave a negative balance, and assigning a plan grants its first month immediately and renews every 30 days — and backups (tranche 6): audited create, restore and delete, where restore is an exact snapshot that replaces all data.',
     adminUsers: 'Users', adminErrors: 'Recorded failures', totalUsers: 'Users', adminsCount: 'Admins',
     totalProjects: 'Projects', platformSpend: 'Total spend (credits)', failedRuns: 'Failed runs', scheduleFailures: 'Failed schedule fires',
     lastActivity: 'Last activity', noErrors: 'No recorded failures', adminBadge: 'admin', schemaUpToDate: 'Schema up to date', schemaPending: 'Pending migrations',
@@ -287,6 +292,11 @@ const I18N = {
     creditKindAdjustment: 'Admin adjustment', creditKindPlan: 'Plan grant', creditKindRenewal: 'Plan renewal',
     planLabel: 'Plan', adjustCredits: 'Adjust credits', adjustAmount: 'Amount (may be negative)', invalidAmount: 'Invalid amount',
     toastCreditsAdjusted: 'Credits adjusted', toastPlanChanged: 'Plan changed', assignPlan: 'Assign plan', cancelPlan: 'Cancel plan',
+    backups: 'Backups', backupsHint: 'A backup is a JSON file holding every database table, on the same disk (no off-site copies). Restore is an exact snapshot in one transaction, not a merge; an older backup may log you out if your session is newer than it.', createBackup: 'Create backup now', noBackups: 'No backups yet',
+    backupKindManual: 'manual', backupKindScheduled: 'scheduled', backupStatusCompleted: 'completed', backupStatusFailed: 'failed',
+    tablesLabel: 'Tables', rowsLabel: 'Rows', sizeLabel: 'Size',
+    restoreBackup: 'Restore', confirmRestore: 'Restore this backup? It replaces ALL current data (you may be logged out if your session is newer than the snapshot).', toastBackupRestored: 'Backup restored',
+    deleteBackup: 'Delete', confirmDeleteBackup: 'Delete this backup and its file from disk?', toastBackupDeleted: 'Backup deleted', toastBackupCreated: 'Backup created', toastBackupFailed: 'Backup creation failed',
     sharedProjects: 'Shared projects', noSharedProjects: 'No projects shared with this team.', projectOwner: 'Owner',
     viewShared: 'View', unshare: 'Unshare', shareProject: 'Share your project', shareBtn: 'Share', shareHint: 'Sharing is read-only and requires owning the project and belonging to the team.',
     readOnlyBadge: 'read-only', status: 'Status',
@@ -641,6 +651,10 @@ function adminHtml() {
     <div id="admin-overview"></div>
     <h3 style="margin-top:24px">${t('adminUsers')}</h3>
     <div id="admin-users"></div>
+    <h3 style="margin-top:24px">${t('backups')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:8px">${t('backupsHint')}</div>
+    <button class="btn btn-sm" id="admin-backup-create">${t('createBackup')}</button>
+    <div id="admin-backups" style="margin-top:10px"></div>
     <h3 style="margin-top:24px">${t('adminErrors')}</h3>
     <div id="admin-errors"></div>
   </div>`;
@@ -2511,15 +2525,18 @@ async function loadAdmin() {
   const overviewEl = document.getElementById('admin-overview');
   const usersEl = document.getElementById('admin-users');
   const errorsEl = document.getElementById('admin-errors');
+  const backupsEl = document.getElementById('admin-backups');
   if (!overviewEl) return;
   try {
-    const [overview, usersRes, errorsRes, plansRes] = await Promise.all([
+    const [overview, usersRes, errorsRes, plansRes, backupsRes] = await Promise.all([
       API.get('/api/admin/overview'),
       API.get('/api/admin/users'),
       API.get('/api/admin/errors'),
       API.get('/api/plans'),
+      API.get('/api/admin/backups'),
     ]);
     const plans = plansRes.plans || [];
+    const backups = backupsRes.backups || [];
     if (loading) loading.remove();
     const fmt = (n) => Number(n).toFixed(1);
     overviewEl.innerHTML = `
@@ -2610,6 +2627,58 @@ async function loadAdmin() {
         }
       };
     });
+    // Tranche 6: audited backup create / download / restore / delete. Restore
+    // is an exact snapshot — the confirm dialog says so before anything runs.
+    if (backupsEl) {
+      backupsEl.innerHTML = backups.length === 0 ? `<div class="empty-state">${t('noBackups')}</div>` : `
+        <table class="data">
+          <thead><tr><th>ID</th><th>${t('eventKind')}</th><th>${t('status')}</th><th>${t('tablesLabel')}</th><th>${t('rowsLabel')}</th><th>${t('sizeLabel')}</th><th>${t('dateLabel')}</th><th></th></tr></thead>
+          <tbody>${backups.map((b) => `
+            <tr><td>${b.id}</td>
+            <td><span class="badge">${esc(b.kind === 'scheduled' ? t('backupKindScheduled') : t('backupKindManual'))}</span></td>
+            <td>${b.status === 'completed' ? t('backupStatusCompleted') : `<span style="color:var(--danger,var(--text-muted))">${t('backupStatusFailed')}</span>`}</td>
+            <td>${b.status === 'completed' ? b.tables : '—'}</td>
+            <td>${b.status === 'completed' ? b.rows : '—'}</td>
+            <td>${b.status === 'completed' ? (b.bytes / 1024).toFixed(1) + ' KB' : esc((b.error || '').slice(0, 80))}</td>
+            <td>${esc(String(b.createdAt).slice(0, 19).replace('T', ' '))}</td>
+            <td>${b.status === 'completed' ? `
+              <a class="btn btn-sm" href="${API.fileUrl(`/api/admin/backups/${b.id}/download`)}" download>${t('download')}</a>
+              <button class="btn btn-sm" data-backup-restore="${b.id}">${t('restoreBackup')}</button>` : ''}
+              <button class="btn btn-sm btn-danger" data-backup-delete="${b.id}">${t('deleteBackup')}</button></td></tr>`).join('')}
+          </tbody>
+        </table>`;
+      const createBtn = document.getElementById('admin-backup-create');
+      if (createBtn) {
+        createBtn.onclick = async () => {
+          createBtn.disabled = true;
+          try {
+            await API.post('/api/admin/backups', {});
+            toast(t('toastBackupCreated'));
+            loadAdmin();
+          } catch (err) { toast(err.message || t('toastBackupFailed')); createBtn.disabled = false; }
+        };
+      }
+      document.querySelectorAll('[data-backup-restore]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm(t('confirmRestore'))) return;
+          try {
+            const res = await API.post(`/api/admin/backups/${Number(b.dataset.backupRestore)}/restore`, {});
+            toast(`${t('toastBackupRestored')}: ${res.rows}`);
+            loadAdmin();
+          } catch (err) { toast(err.message || t('toastError')); }
+        };
+      });
+      document.querySelectorAll('[data-backup-delete]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm(t('confirmDeleteBackup'))) return;
+          try {
+            await API.del(`/api/admin/backups/${Number(b.dataset.backupDelete)}`);
+            toast(t('toastBackupDeleted'));
+            loadAdmin();
+          } catch (err) { toast(err.message || t('toastError')); }
+        };
+      });
+    }
     const errors = errorsRes.errors || [];
     errorsEl.innerHTML = errors.length === 0 ? `<div class="empty-state">${t('noErrors')}</div>` : `
       <table class="data">

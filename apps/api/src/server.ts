@@ -10,6 +10,7 @@ import { createDefaultImageGateway } from './gateway/image-registry.js';
 import { buildRouter } from './routes/routes.js';
 import { startSchedulerTimer } from './workflows/schedules.js';
 import { startBillingTimer } from './billing.js';
+import { startBackupTimer } from './backups.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -138,6 +139,11 @@ function startListening(port: number, remainingRetries: number): void {
     // at the next tick, never a backfill), and there is no payment
     // processing anywhere — the sweep grants bookkeeping credits only.
     startBillingTimer(db);
+    // Optional scheduled backups: opt-in via NOVA_BACKUP_INTERVAL_MIN
+    // (disabled unless set). The dumps land on the same disk as the database
+    // (NOVA_BACKUP_DIR), the timer dies with the process, and missed windows
+    // are never backfilled — the same honesty as the sweeps above.
+    startBackupTimer(db);
   });
 }
 
