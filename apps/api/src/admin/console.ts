@@ -14,10 +14,10 @@ import { migrationStatus } from '../store/migrations.js';
  * migration 1 marks administrators (`role = 'admin'`); every other user
  * stays `'user'`. Bootstrap: the FIRST user registered on an empty database
  * becomes the administrator (see auth.ts, audited as `user.became_admin`).
- * On a database that already has users nobody is promoted automatically, and
- * promoting an existing user is NOT part of this tranche (RBAC/teams is a
- * later tranche) — a deployment grants it with a direct SQL UPDATE, stated
- * in the docs, never pretended.
+ * On a database that already has users nobody is promoted automatically;
+ * changing an existing user's role is the RBAC tranche's audited endpoint
+ * (src/rbac.ts, POST /api/admin/users/:id/role) — this console itself stays
+ * read-only.
  *
  * Honesty policy for the "errors" view: NOVA has no general error log —
  * failures are recorded where they happen. This console surfaces exactly

@@ -94,6 +94,38 @@ export async function addArtifactVersion(
 
 export async function getVersionContent(db: DataStore, userId: number, artifactId: number, version?: number): Promise<{ artifact: ArtifactRow; content: string }> {
   const artifact = await getArtifactOwned(db, userId, artifactId);
+  return versionContentOf(db, artifact, version);
+}
+
+/**
+ * Read-level artifact access (RBAC/teams tranche): the owner, the owning
+ * conversation's owner, OR a member of a team the owning project is shared
+ * with. Used ONLY by the download/export routes — mutation and the artifact
+ * detail stay owner-only (getArtifactOwned above).
+ */
+export async function getArtifactReadable(db: DataStore, userId: number, artifactId: number): Promise<ArtifactRow> {
+  const artifact = await db.get<ArtifactRow>(
+    `SELECT a.* FROM artifacts a WHERE a.id = ? AND (
+       EXISTS (SELECT 1 FROM projects p WHERE p.id = a.project_id AND p.user_id = ?)
+       OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.user_id = ?)
+       OR EXISTS (
+         SELECT 1 FROM project_shares ps JOIN team_members tm ON tm.team_id = ps.team_id
+         WHERE ps.project_id = a.project_id AND tm.user_id = ?
+       )
+     )`,
+    [artifactId, userId, userId, userId]
+  );
+  if (!artifact) throw new HttpError(404, 'Artifact not found');
+  return artifact;
+}
+
+export async function getVersionContentReadable(db: DataStore, userId: number, artifactId: number, version?: number): Promise<{ artifact: ArtifactRow; content: string }> {
+  const artifact = await getArtifactReadable(db, userId, artifactId);
+  return versionContentOf(db, artifact, version);
+}
+
+/** Head content, or the stored old version — one lookup for both access levels. */
+async function versionContentOf(db: DataStore, artifact: ArtifactRow, version?: number): Promise<{ artifact: ArtifactRow; content: string }> {
   if (version === undefined || version === artifact.version) {
     return { artifact, content: artifact.content };
   }
