@@ -149,6 +149,8 @@ export interface AdminUserRow {
   tokens_out: number;
   cost_credits: number;
   last_activity: string | null;
+  /** The user's plan name, or null when they have no subscription (tranche 5). */
+  plan_name: string | null;
 }
 
 /** Every user with their live usage aggregates (LEFT JOIN: a silent user shows zeros). */
@@ -160,13 +162,16 @@ export async function adminUsers(db: DataStore, page: AdminPage): Promise<AdminU
             COALESCE(us.tokens_in, 0) AS tokens_in,
             COALESCE(us.tokens_out, 0) AS tokens_out,
             COALESCE(us.cost_credits, 0) AS cost_credits,
-            us.last_activity
+            us.last_activity,
+            pl.name AS plan_name
      FROM users u
      LEFT JOIN (
        SELECT user_id, COUNT(*) AS calls, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
               SUM(cost_credits) AS cost_credits, MAX(created_at) AS last_activity
        FROM usage_events GROUP BY user_id
      ) us ON us.user_id = u.id
+     LEFT JOIN plan_subscriptions s ON s.user_id = u.id
+     LEFT JOIN plans pl ON pl.id = s.plan_id
      ORDER BY u.id ASC
      LIMIT ? OFFSET ?`,
     [page.limit, page.offset]
@@ -185,6 +190,7 @@ export async function adminUsers(db: DataStore, page: AdminPage): Promise<AdminU
     tokens_out: num(r.tokens_out),
     cost_credits: num(r.cost_credits),
     last_activity: r.last_activity === null || r.last_activity === undefined ? null : String(r.last_activity),
+    plan_name: r.plan_name === null || r.plan_name === undefined ? null : String(r.plan_name),
   }));
 }
 
@@ -206,13 +212,16 @@ export async function adminUserDetail(db: DataStore, userId: number): Promise<Ad
             COALESCE(us.tokens_in, 0) AS tokens_in,
             COALESCE(us.tokens_out, 0) AS tokens_out,
             COALESCE(us.cost_credits, 0) AS cost_credits,
-            us.last_activity
+            us.last_activity,
+            pl.name AS plan_name
      FROM users u
      LEFT JOIN (
        SELECT user_id, COUNT(*) AS calls, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
               SUM(cost_credits) AS cost_credits, MAX(created_at) AS last_activity
        FROM usage_events WHERE user_id = ? GROUP BY user_id
      ) us ON us.user_id = u.id
+     LEFT JOIN plan_subscriptions s ON s.user_id = u.id
+     LEFT JOIN plans pl ON pl.id = s.plan_id
      WHERE u.id = ?`,
     [userId, userId]
   );
@@ -232,6 +241,7 @@ export async function adminUserDetail(db: DataStore, userId: number): Promise<Ad
     tokens_out: num(r.tokens_out),
     cost_credits: num(r.cost_credits),
     last_activity: r.last_activity === null || r.last_activity === undefined ? null : String(r.last_activity),
+    plan_name: r.plan_name === null || r.plan_name === undefined ? null : String(r.plan_name),
   };
   const byTask = await db.all<{ task_kind: string; calls: number; cost_credits: number }>(
     'SELECT task_kind, COUNT(*) AS calls, SUM(cost_credits) AS cost_credits FROM usage_events WHERE user_id = ? GROUP BY task_kind ORDER BY SUM(cost_credits) DESC',
