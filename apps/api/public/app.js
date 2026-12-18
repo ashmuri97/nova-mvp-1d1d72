@@ -121,6 +121,10 @@ const I18N = {
     deleteSchedule: 'حذف الجدولة',
     interval5m: 'كل 5 دقائق', interval15m: 'كل 15 دقيقة', interval30m: 'كل 30 دقيقة', interval1h: 'كل ساعة', interval6h: 'كل 6 ساعات', interval12h: 'كل 12 ساعة', interval1d: 'يومياً',
     scheduleBadge: 'جدولة زمنية', nextRun: 'التشغيل القادم', lastRun: 'آخر تشغيل', neverRun: 'لم يُشغَّل بعد',
+    integrations: 'التكاملات', integrationsHint: 'اربط حسابك بمزوّدين خارجيين عبر OAuth 2.0 (تفويض رمز التخويل). المزوّد يُفعَّل فقط عند ضبط مفتاحَيه في بيئة الخادم، والرموز تُخزَّن كما هي دون تشفير ولا تحديث تلقائي، وتبادل الرمز يتطلب اتصالاً خارجياً من الخادم — لا اتصال مُفبرَك أبداً. هذه الشريحة طبقة الربط فقط: لا ميزة تستهلك الرموز بعد.',
+    authorize: 'تفويض', authorizing: 'جارٍ إنشاء الرابط…', revokeIntegration: 'إلغاء الربط',
+    connectedBadge: 'مرتبط', pendingBadge: 'بانتظار التفويض', notConfigured: 'غير مُهيَّأ',
+    openAuthorization: 'افتح رابط التفويض لإكمال الربط (الربط يكتمل في الخادم عند عودة المزوّد برمز التفويض)',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -224,6 +228,10 @@ const I18N = {
     deleteSchedule: 'Delete schedule',
     interval5m: 'every 5 minutes', interval15m: 'every 15 minutes', interval30m: 'every 30 minutes', interval1h: 'hourly', interval6h: 'every 6 hours', interval12h: 'every 12 hours', interval1d: 'daily',
     scheduleBadge: 'schedule', nextRun: 'next run', lastRun: 'last run', neverRun: 'never ran yet',
+    integrations: 'Integrations', integrationsHint: 'Connect your account to external providers over OAuth 2.0 (authorization code). A provider is enabled only when both of its server env keys are set, tokens are stored as-is (no encryption at rest, no auto refresh), and the token exchange needs outbound internet from the server — a connection is never fabricated. This tranche is the connection layer only: no feature consumes the tokens yet.',
+    authorize: 'Authorize', authorizing: 'Building the link…', revokeIntegration: 'Revoke',
+    connectedBadge: 'connected', pendingBadge: 'pending authorization', notConfigured: 'not configured',
+    openAuthorization: 'Open the authorization link to finish connecting (the connection completes server-side when the provider redirects back with the code)',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -235,6 +243,8 @@ const state = {
   projects: [],
   project: null,
   tab: 'chat',
+  nav: 'overview',
+  lastAuthorizationUrl: '',
   images: [],
   editingImageId: null,
   branding: null,
@@ -360,6 +370,7 @@ async function appHtml() {
       <button class="nav-item ${!p ? 'active' : ''}" data-nav="overview">${t('overview')}</button>
       <button class="nav-item" data-nav="quick">${t('quickChat')}</button>
       <button class="nav-item" data-nav="usage">${t('usage')}</button>
+      <button class="nav-item" data-nav="integrations">${t('integrations')}</button>
       <div class="section-title">${t('projects')}</div>
       ${state.projects.map((pr) => `
         <button class="nav-item ${p && p.id === pr.id ? 'active' : ''}" data-project="${pr.id}">${esc(pr.name)}</button>`).join('')}
@@ -379,6 +390,7 @@ async function appHtml() {
 function overviewHtml() {
   if (state.nav === 'quick') return quickChatHtml();
   if (state.nav === 'usage') return usageHtml();
+  if (state.nav === 'integrations') return integrationsHtml();
   return `
     <div class="hero" style="padding-top:0">
       <h2>${t('tagline')}</h2>
@@ -410,6 +422,12 @@ function quickChatHtml() {
 
 function usageHtml() {
   return `<div class="card"><h3>${t('usage')}</h3><div class="loading" id="usage-loading">…</div><div id="usage-body"></div></div>`;
+}
+
+function integrationsHtml() {
+  return `<div class="card"><h3>${t('integrations')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('integrationsHint')}</div>
+    <div class="loading" id="integrations-loading">…</div><div id="integrations-body"></div></div>`;
 }
 
 async function tabContentHtml() {
@@ -2009,6 +2027,72 @@ async function loadUsage() {
   }
 }
 
+/* ---------- integrations hub (Phase 6, tranche 5) ---------- */
+
+async function loadIntegrations() {
+  const body = document.getElementById('integrations-body');
+  const loading = document.getElementById('integrations-loading');
+  if (!body) return;
+  try {
+    const data = await API.get('/api/integrations');
+    if (loading) loading.remove();
+    const byProvider = {};
+    (data.integrations || []).forEach((itg) => { byProvider[itg.provider_id] = itg; });
+    body.innerHTML = `
+      ${(data.providers || []).map((p) => {
+        const itg = byProvider[p.id];
+        return `
+        <div class="file-row">
+          <div>
+            <strong>${esc(p.displayName)}</strong>
+            ${!p.configured ? `<span class="badge" style="color:var(--text-muted)">${t('notConfigured')}</span>` : ''}
+            ${itg ? (itg.status === 'connected'
+              ? `<span class="badge" style="color:#7fbf7f">${t('connectedBadge')}</span>`
+              : `<span class="badge" style="color:#d9a85f">${t('pendingBadge')}</span>`) : ''}
+            ${itg && itg.connected_at ? `<div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(itg.connected_at.slice(0, 19).replace('T', ' '))} · ${esc(itg.scopes)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:6px">
+            ${p.configured ? `<button class="btn btn-sm btn-primary" data-authorize-provider="${p.id}">${t('authorize')}</button>` : ''}
+            ${itg ? `<button class="btn btn-sm btn-danger" data-revoke-integration="${itg.id}">${t('revokeIntegration')}</button>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+      ${state.lastAuthorizationUrl ? `
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-top:12px">${t('openAuthorization')}:</div>
+        <div style="word-break:break-all;margin-top:6px"><a href="${esc(state.lastAuthorizationUrl)}" target="_blank" rel="noopener" style="direction:ltr;unicode-bidi:embed">${esc(state.lastAuthorizationUrl)}</a></div>` : ''}`;
+    document.querySelectorAll('[data-authorize-provider]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        b.textContent = t('authorizing');
+        try {
+          const res = await API.post(`/api/integrations/${b.dataset.authorizeProvider}/authorize`);
+          state.lastAuthorizationUrl = res.authorizationUrl || '';
+          toast(t('toastSaved'));
+        } catch (err) {
+          toast(err.message || t('toastError'));
+        } finally {
+          loadIntegrations();
+        }
+      };
+    });
+    document.querySelectorAll('[data-revoke-integration]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await API.del(`/api/integrations/${b.dataset.revokeIntegration}`);
+          state.lastAuthorizationUrl = '';
+          toast(t('toastSaved'));
+        } catch (err) {
+          toast(err.message || t('toastError'));
+        } finally {
+          loadIntegrations();
+        }
+      };
+    });
+  } catch (err) {
+    if (loading) loading.textContent = err.message;
+  }
+}
+
 /* ---------- render & events ---------- */
 
 function render() {
@@ -2027,6 +2111,7 @@ function render() {
     wireCommon();
     wireApp();
     if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
+    if (state.nav === 'integrations') loadIntegrations();
   }).catch((err) => {
     if (err.message && (err.message.includes('401') || err.message.toLowerCase().includes('authentication'))) {
       API.token = null;

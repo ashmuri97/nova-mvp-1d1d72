@@ -520,6 +520,38 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS schedules (id BIGSERIAL PRIMARY KEY, project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, workflow_id BIGINT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE, interval_minutes INTEGER NOT NULL CHECK (interval_minutes >= 5 AND interval_minutes <= 10080), last_run_at TIMESTAMPTZ, next_run_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(workflow_id)); CREATE INDEX IF NOT EXISTS idx_schedules_next_run ON schedules(next_run_at);",
     ],
   },
+  {
+    version: 11,
+    name: 'integrations-hub',
+    // Integrations hub (Phase 6, tranche 5): one OAuth connection per
+    // user+provider. The state binds a callback to the user who started
+    // the flow and is single-use (cleared on completion or failure);
+    // tokens are stored as-is (documented honestly: no encryption at
+    // rest, no refresh in this MVP). state must be unique-able across
+    // NULLs (SQLite and Postgres both allow repeated NULLs in UNIQUE).
+    sqliteSql: [
+      `
+      CREATE TABLE IF NOT EXISTS integrations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        state TEXT,
+        redirect_uri TEXT NOT NULL,
+        access_token TEXT,
+        refresh_token TEXT,
+        scopes TEXT NOT NULL,
+        connected_at TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE(user_id, provider_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_integrations_state ON integrations(state);
+      `,
+    ],
+    postgresSql: [
+      "CREATE TABLE IF NOT EXISTS integrations (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider_id TEXT NOT NULL, status TEXT NOT NULL, state TEXT, redirect_uri TEXT NOT NULL, access_token TEXT, refresh_token TEXT, scopes TEXT NOT NULL, connected_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(user_id, provider_id)); CREATE INDEX IF NOT EXISTS idx_integrations_state ON integrations(state);",
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;
