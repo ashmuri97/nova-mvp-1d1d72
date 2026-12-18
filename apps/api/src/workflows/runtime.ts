@@ -94,6 +94,8 @@ export interface WorkflowRunRecord {
   reason: string;
   steps_done: number;
   credits_spent: number;
+  /** The event that fired this run, or null when a user started it. */
+  triggered_by: string | null;
   created_at: string;
   finished_at: string | null;
 }
@@ -231,6 +233,7 @@ async function loadWorkflow(db: DataStore, userId: number, workflowId: number): 
   if (!row || row.user_id !== userId) throw new HttpError(404, 'Workflow not found');
   return parseWorkflow(row);
 }
+export { loadWorkflow };
 
 /** Creates a workflow definition after honest validation. */
 export async function createWorkflow(
@@ -418,17 +421,18 @@ export async function startWorkflowRun(
   gateway: ModelGateway,
   userId: number,
   workflowId: number,
-  language: Language = 'ar'
+  language: Language = 'ar',
+  triggeredBy: string | null = null
 ): Promise<WorkflowRunRecord> {
   const workflow = await loadWorkflow(db, userId, workflowId);
   const createdAt = new Date().toISOString();
   const res = await db.insert(
-    'INSERT INTO workflow_runs (workflow_id, user_id, project_id, status, created_at) VALUES (?, ?, ?, ?, ?)',
-    [workflow.id, userId, workflow.project_id, workflow.require_approval ? 'pending_approval' : 'running', createdAt]
+    'INSERT INTO workflow_runs (workflow_id, user_id, project_id, status, triggered_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [workflow.id, userId, workflow.project_id, workflow.require_approval ? 'pending_approval' : 'running', triggeredBy, createdAt]
   );
   const run: WorkflowRunRecord = {
     id: res.id, workflow_id: workflow.id, user_id: userId, project_id: workflow.project_id,
-    status: 'pending_approval', reason: '', steps_done: 0, credits_spent: 0,
+    status: 'pending_approval', reason: '', steps_done: 0, credits_spent: 0, triggered_by: triggeredBy,
     created_at: createdAt, finished_at: null,
   };
   if (workflow.require_approval) return run;
