@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 underway: the admin console below is merged; remaining Phase 7 tranches: rate limiting, MFA, RBAC/teams, billing, backups, observability)
+(Phase 7 underway: the admin console and rate limiting below are merged; remaining Phase 7 tranches: MFA, RBAC/teams, billing, backups, observability)
+
+## Done — Phase 7 (Scale & Governance, tranche 2)
+
+- ✅ Rate limiting (`src/ratelimit.ts`, no migration — in-memory counters, honestly) — fixed-window budgets enforced at the HTTP layer. Two tiers: **auth** (per client IP, default 10/minute) guards register and login with ONE shared bucket so alternating endpoints gains nothing, and invalid input still consumes (the guard runs before validation); **api** (per user id, default 120/minute) is enforced inside `withAuth` AFTER successful authentication, so an invalid token answers 401 and consumes nothing — limits never shadow authentication. Configuration is live per request via `NOVA_RATE_LIMIT_AUTH_PER_MIN` / `NOVA_RATE_LIMIT_API_PER_MIN`: 0 disables a tier explicitly, invalid values fall back to the default, never disabling protection silently. The 429 body is an honest English message carrying the retry seconds (no Retry-After header yet). Honest limitations: in-memory per process (a restart resets every window; multiple API processes each keep their own counters, so limits multiply per process), fixed window not sliding (a burst at a window rollover can reach up to 2x the limit across two adjacent windows), the per-IP tier trusts the first `X-Forwarded-For` value unless the deployment's proxy sanitizes it (the per-user tier is unaffected), one shared per-user bucket across ALL authenticated routes, and internal scheduler fires are not HTTP so they consume nothing. Admin routes are rate-limited like any authenticated route (no separate tier yet).
 
 ## Done — Phase 7 (Scale & Governance, tranche 1)
 
