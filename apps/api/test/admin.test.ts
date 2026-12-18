@@ -55,7 +55,7 @@ async function seedAgentRun(db: DataStore, userId: number, projectId: number, st
     'INSERT INTO agent_runs (agent_id, user_id, project_id, status, final, reason, steps_done, credits_spent, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [agent.id, userId, projectId, status, '', reason, 1, 0.5, createdAt, createdAt]
   );
-  return run;
+  return run.id;
 }
 
 async function seedWorkflowRun(db: DataStore, userId: number, projectId: number, status: string, reason: string, createdAt: string): Promise<number> {
@@ -67,7 +67,7 @@ async function seedWorkflowRun(db: DataStore, userId: number, projectId: number,
     'INSERT INTO workflow_runs (workflow_id, user_id, project_id, status, reason, steps_done, credits_spent, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [workflow.id, userId, projectId, status, reason, 1, 0.25, createdAt, createdAt]
   );
-  return run;
+  return run.id;
 }
 
 async function seedScheduleFire(db: DataStore, userId: number, detail: string, createdAt: string): Promise<void> {
