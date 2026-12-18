@@ -34,6 +34,16 @@ const I18N = {
     email: 'البريد الإلكتروني', password: 'كلمة المرور', name: 'الاسم',
     logout: 'خروج',
     projects: 'المشاريع', newProject: 'مشروع جديد', quickChat: 'محادثة سريعة', usage: 'الاستخدام',
+    account: 'الحساب', accountHint: 'إدارة حسابك: التحقق بخطوتين (TOTP).',
+    mfaTitle: 'التحقق بخطوتين (TOTP)', mfaHint: 'طبقة حماية إضافية: رمز من تطبيق المصادقة يُطلب بعد كلمة المرور عند الدخول.',
+    mfaOn: 'مفعّل', mfaOff: 'غير مفعّل',
+    mfaCode: 'رمز التحقق (6 أرقام)', mfaPassword: 'كلمة المرور',
+    mfaEnable: 'تفعيل', mfaDisable: 'إيقاف', mfaVerify: 'تحقق',
+    mfaSetupHint: 'أدخل المفتاح السري يدوياً في تطبيق المصادقة (Google Authenticator أو مثله)، ثم أدخل الرمز الحالي للتأكيد.',
+    mfaSecretLabel: 'المفتاح السري', mfaOtpauth: 'رابط الإعداد',
+    mfaDisableHint: 'إيقاف التحقق يتطلب كلمة المرور ورمزاً حديثاً من تطبيق المصادقة.',
+    mfaStepTwo: 'رمز التحقق بخطوتين', mfaLoginHint: 'هذا الحساب مفعّل عليه التحقق بخطوتين. أدخل رمز تطبيق المصادقة لإكمال الدخول.',
+    toastMfaOn: 'تم تفعيل التحقق بخطوتين', toastMfaOff: 'تم إيقاف التحقق بخطوتين',
     overview: 'نظرة عامة', chat: 'المحادثة الذكية', files: 'الملفات', memory: 'ذاكرة المشروع', history: 'المحادثات السابقة',
     projectName: 'اسم المشروع', projectDesc: 'وصف مختصر', create: 'إنشاء',
     sendMessage: 'إرسال', thinking: 'جارٍ التفكير والتنفيذ…',
@@ -145,6 +155,16 @@ const I18N = {
     email: 'Email', password: 'Password', name: 'Name',
     logout: 'Sign out',
     projects: 'Projects', newProject: 'New project', quickChat: 'Quick chat', usage: 'Usage',
+    account: 'Account', accountHint: 'Manage your account: two-factor authentication (TOTP).',
+    mfaTitle: 'Two-factor authentication (TOTP)', mfaHint: 'An extra layer: a code from your authenticator app is required after the password at login.',
+    mfaOn: 'Enabled', mfaOff: 'Disabled',
+    mfaCode: 'Verification code (6 digits)', mfaPassword: 'Password',
+    mfaEnable: 'Enable', mfaDisable: 'Disable', mfaVerify: 'Verify',
+    mfaSetupHint: 'Enter the secret key manually in your authenticator app (Google Authenticator or similar), then enter the current code to confirm.',
+    mfaSecretLabel: 'Secret key', mfaOtpauth: 'Setup link',
+    mfaDisableHint: 'Disabling requires your password and a fresh code from your authenticator app.',
+    mfaStepTwo: 'Two-factor verification', mfaLoginHint: 'This account has two-factor authentication. Enter the code from your authenticator app to finish signing in.',
+    toastMfaOn: 'Two-factor authentication enabled', toastMfaOff: 'Two-factor authentication disabled',
     overview: 'Overview', chat: 'AI Chat', files: 'Files', memory: 'Project memory', history: 'Conversations',
     projectName: 'Project name', projectDesc: 'Short description', create: 'Create',
     sendMessage: 'Send', thinking: 'Thinking and executing…',
@@ -349,20 +369,25 @@ function landingHtml() {
 }
 
 function authHtml(mode) {
+  const mfa = mode === 'mfa';
   return `
   ${topbarHtml()}
   <div class="auth-wrap">
     <div class="card">
+      ${mfa ? `<h3 style="margin-bottom:4px">${t('mfaStepTwo')}</h3>
+      <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('mfaLoginHint')}</div>` : `
       <div class="auth-tabs">
         <button data-mode="login" class="${mode === 'login' ? 'active' : ''}">${t('login')}</button>
         <button data-mode="register" class="${mode === 'register' ? 'active' : ''}">${t('register')}</button>
-      </div>
+      </div>`}
       <form id="auth-form">
-        ${mode === 'register' ? `<label class="field"><span>${t('name')}</span><input class="input" name="name" required /></label>` : ''}
+        ${mfa ? '' : mode === 'register' ? `<label class="field"><span>${t('name')}</span><input class="input" name="name" required /></label>` : ''}
+        ${mfa ? `<label class="field"><span>${t('mfaCode')}</span><input class="input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus /></label>` : `
         <label class="field"><span>${t('email')}</span><input class="input" name="email" type="email" required /></label>
-        <label class="field"><span>${t('password')}</span><input class="input" name="password" type="password" minlength="8" required /></label>
-        <button class="btn btn-primary" style="width:100%" type="submit">${mode === 'login' ? t('login') : t('register')}</button>
+        <label class="field"><span>${t('password')}</span><input class="input" name="password" type="password" minlength="8" required /></label>`}
+        <button class="btn btn-primary" style="width:100%" type="submit">${mfa ? t('mfaVerify') : mode === 'login' ? t('login') : t('register')}</button>
         <div class="error-text hidden" id="auth-error"></div>
+        ${mfa ? `<button type="button" class="btn btn-sm" id="mfa-back" style="width:100%;margin-top:8px">${t('back')}</button>` : ''}
       </form>
     </div>
   </div>`;
@@ -378,6 +403,7 @@ async function appHtml() {
       <button class="nav-item ${!p ? 'active' : ''}" data-nav="overview">${t('overview')}</button>
       <button class="nav-item" data-nav="quick">${t('quickChat')}</button>
       <button class="nav-item" data-nav="usage">${t('usage')}</button>
+      <button class="nav-item" data-nav="account">${t('account')}</button>
       <button class="nav-item" data-nav="integrations">${t('integrations')}</button>
       ${state.user && state.user.role === 'admin' ? `<button class="nav-item" data-nav="admin">${t('admin')}</button>` : ''}
       <div class="section-title">${t('projects')}</div>
@@ -399,6 +425,7 @@ async function appHtml() {
 function overviewHtml() {
   if (state.nav === 'quick') return quickChatHtml();
   if (state.nav === 'usage') return usageHtml();
+  if (state.nav === 'account') return accountHtml();
   if (state.nav === 'integrations') return integrationsHtml();
   if (state.nav === 'admin') return adminHtml();
   return `
@@ -432,6 +459,80 @@ function quickChatHtml() {
 
 function usageHtml() {
   return `<div class="card"><h3>${t('usage')}</h3><div class="loading" id="usage-loading">…</div><div id="usage-body"></div></div>`;
+}
+
+function accountHtml() {
+  return `<div class="card"><h3>${t('account')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('accountHint')}</div>
+    <div class="loading" id="account-loading">…</div><div id="account-body"></div></div>`;
+}
+
+/** Two-factor (TOTP) management: status, enroll, disable — Phase 7 tranche 3. */
+async function loadAccount() {
+  const body = document.getElementById('account-body');
+  const loading = document.getElementById('account-loading');
+  const show = (html) => { body.innerHTML = html; };
+  const wireEnroll = (enrollment) => {
+    const confirmBtn = document.getElementById('mfa-enable-btn');
+    const errEl = document.getElementById('mfa-enroll-error');
+    confirmBtn.onclick = async () => {
+      const code = String(document.getElementById('mfa-enroll-code').value || '').trim();
+      try {
+        await API.post('/api/auth/mfa/enable', { secret: enrollment.secret, code });
+        toast(t('toastMfaOn'));
+        loadAccount();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    };
+  };
+  try {
+    const status = await API.get('/api/auth/mfa/status');
+    if (loading) loading.remove();
+    if (status.enabled) {
+      show(`
+        <h4 style="margin:0 0 8px">${t('mfaTitle')} — <span class="badge">${t('mfaOn')}</span></h4>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('mfaDisableHint')}</div>
+        <label class="field"><span>${t('mfaPassword')}</span><input class="input" id="mfa-disable-password" type="password" /></label>
+        <label class="field"><span>${t('mfaCode')}</span><input class="input" id="mfa-disable-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" /></label>
+        <button class="btn btn-primary" id="mfa-disable-btn">${t('mfaDisable')}</button>
+        <div class="error-text hidden" id="mfa-disable-error"></div>`);
+      const errEl = document.getElementById('mfa-disable-error');
+      document.getElementById('mfa-disable-btn').onclick = async () => {
+        try {
+          await API.post('/api/auth/mfa/disable', {
+            password: document.getElementById('mfa-disable-password').value,
+            code: String(document.getElementById('mfa-disable-code').value || '').trim(),
+          });
+          toast(t('toastMfaOff'));
+          loadAccount();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.classList.remove('hidden');
+        }
+      };
+    } else {
+      show(`
+        <h4 style="margin:0 0 8px">${t('mfaTitle')} — <span class="badge">${t('mfaOff')}</span></h4>
+        <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('mfaHint')}</div>
+        <button class="btn btn-primary" id="mfa-setup-btn">${t('mfaEnable')}</button>
+        <div id="mfa-enroll-slot"></div>`);
+      document.getElementById('mfa-setup-btn').onclick = async () => {
+        const enrollment = await API.post('/api/auth/mfa/setup');
+        document.getElementById('mfa-enroll-slot').innerHTML = `
+          <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin:12px 0">${t('mfaSetupHint')}</div>
+          <label class="field"><span>${t('mfaSecretLabel')}</span><input class="input" id="mfa-secret" readonly value="${esc(enrollment.secret)}" /></label>
+          <label class="field"><span>${t('mfaOtpauth')}</span><input class="input" id="mfa-otpauth" readonly value="${esc(enrollment.otpauthUrl)}" /></label>
+          <label class="field"><span>${t('mfaCode')}</span><input class="input" id="mfa-enroll-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" /></label>
+          <button class="btn btn-primary" id="mfa-enable-btn">${t('mfaVerify')}</button>
+          <div class="error-text hidden" id="mfa-enroll-error"></div>`;
+        wireEnroll(enrollment);
+      };
+    }
+  } catch (err) {
+    if (loading) loading.textContent = err.message;
+  }
 }
 
 function integrationsHtml() {
@@ -2175,7 +2276,7 @@ function render() {
   applyLangTheme();
   const app = document.getElementById('app');
   if (!API.token) {
-    app.innerHTML = state.authMode === 'register' || state.authMode === 'login'
+    app.innerHTML = state.authMode === 'register' || state.authMode === 'login' || state.authMode === 'mfa'
       ? authHtml(state.authMode || 'login')
       : landingHtml();
     wireCommon();
@@ -2187,6 +2288,7 @@ function render() {
     wireCommon();
     wireApp();
     if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
+    if (state.nav === 'account') loadAccount();
     if (state.nav === 'integrations') loadIntegrations();
     if (state.nav === 'admin') loadAdmin();
   }).catch((err) => {
@@ -2229,10 +2331,30 @@ function wireLanding() {
       const errorEl = document.getElementById('auth-error');
       errorEl.classList.add('hidden');
       try {
+        // Two-step login (Phase 7, tranche 3): step one returned a challenge,
+        // not a session; exchange it with the authenticator code.
+        if (mode === 'mfa') {
+          const data = await API.post('/api/auth/mfa/verify', { mfaToken: state.mfaToken, code: String(fd.get('code') || '').trim() });
+          API.token = data.token;
+          localStorage.setItem('nova_token', data.token);
+          state.user = data.user;
+          state.mfaToken = null;
+          await loadProjects();
+          state.authMode = null;
+          render();
+          return;
+        }
         const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
         const body = { email: fd.get('email'), password: fd.get('password') };
         if (mode === 'register') body.name = fd.get('name');
         const data = await API.post(path, body);
+        if (data.mfaRequired) {
+          // The account has a second factor: ask for the authenticator code.
+          state.mfaToken = data.mfaToken;
+          state.authMode = 'mfa';
+          render();
+          return;
+        }
         API.token = data.token;
         localStorage.setItem('nova_token', data.token);
         state.user = data.user;
@@ -2245,6 +2367,8 @@ function wireLanding() {
       }
     };
   }
+  const mfaBack = document.getElementById('mfa-back');
+  if (mfaBack) mfaBack.onclick = () => { state.mfaToken = null; state.authMode = 'login'; render(); };
   document.querySelectorAll('.auth-tabs button').forEach((b) => {
     b.onclick = () => { state.authMode = b.dataset.mode; render(); };
   });

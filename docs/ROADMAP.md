@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 underway: the admin console and rate limiting below are merged; remaining Phase 7 tranches: MFA, RBAC/teams, billing, backups, observability)
+(Phase 7 underway: the admin console, rate limiting and MFA below are merged; remaining Phase 7 tranches: RBAC/teams, billing, backups, observability)
+
+## Done — Phase 7 (Scale & Governance, tranche 3)
+
+- ✅ Multi-factor authentication (`src/mfa.ts`, migration 12: `mfa_secret`, `mfa_last_timestep` columns + the `mfa_challenges` table) — TOTP (RFC 6238, HMAC-SHA1, 6 digits, 30 seconds) implemented on node:crypto with NO dependency, verified against the RFC's known-answer vectors. Enrollment: `POST /api/auth/mfa/setup` returns a base32 secret + otpauth:// URL (NOT stored; NOVA renders no QR code — the client shows the secret for manual entry), `POST /api/auth/mfa/enable` verifies a live code and only then stores the secret (audited `user.mfa_enabled`). Login becomes TWO steps for an MFA account: `POST /api/auth/login` answers `{mfaRequired: true, mfaToken}` — NEVER a session — and `POST /api/auth/mfa/verify` exchanges that challenge plus a live code for the session (audited `user.mfa_login`); the challenge is single-use, lives 5 minutes, and dies after 5 invalid codes; `loginUser` itself refuses with 409 so no code path can bypass the factor. Drift tolerance is exactly ±1 step (30s each side) and replay protection records the accepted timestep: a spent code never works again inside its window (two logins within the same 30s step need the next code — stated, not hidden). Disabling (`POST /api/auth/mfa/disable`) requires BOTH the password AND a live code: a hijacked session alone cannot remove the factor (audited `user.mfa_disabled`). `GET /api/auth/mfa/status` exposes only a boolean; the secret never appears in any response or view. Honest limitations: TOTP only (no SMS/push/WebAuthn), no backup/recovery codes (losing the authenticator loses the account — no in-product recovery, never pretended), the secret is stored as-is (no encryption at rest, like the OAuth tokens), `/api/auth/mfa/verify` sits on the per-IP auth rate-limit budget, and admins have no user-MFA management (the console stays read-only).
 
 ## Done — Phase 7 (Scale & Governance, tranche 2)
 
