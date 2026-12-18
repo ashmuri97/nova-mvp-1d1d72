@@ -684,3 +684,25 @@ Runs the sweep now (session required). Returns `{ "tick": { "due", "fired", "fai
 Every due schedule fires its workflow synchronously inside the sweep, and every fired run records what started it (`triggered_by` = `schedule`, shown as a schedule badge in the web client). A fire that errors is audited (`schedule.fire` with the failure) and skipped — the sweep never throws and never stops for the next schedule — and the schedule still advances: one attempt per interval, win or lose, so a broken schedule does not hammer the gateway on every tick. The workflow's own guardrails apply unchanged: budgets enforced, first failure stops the pipeline, and the approval gate means a scheduled run starts `pending_approval` and executes **nothing** until a human approves — the schedule cannot approve.
 
 Honest limitations: the timer lives inside the API process — while the process is down nothing fires, and there is **no catch-up**: a long-missed schedule fires once at the next tick and the following run is one interval from that moment (missed windows are skipped, never backfilled); fixed intervals only — no cron expressions and no timezone configuration; the sweep's language for chat steps is the schedule owner's locale; and there is no enable/disable flag (delete and recreate — the honest off switch).
+
+## Agents & Automation: integrations hub — Phase 6 (tranche 5)
+
+User-scoped OAuth 2.0 authorization-code connections to external providers (GitHub, Google, Slack, Notion). A provider is enabled only when BOTH of its env keys are set (`NOVA_INTEGRATION_<PROVIDER>_CLIENT_ID` and `..._CLIENT_SECRET`, see .env.example); an unconfigured provider answers a clear 400 instead of pretending. This tranche is the connection layer only — no feature consumes the stored tokens yet.
+
+### GET /api/integrations
+
+(session required) The provider catalog — each entry with `id`, `displayName`, `authorizeUrl`, `tokenUrl`, `scope` and a live `configured` flag — plus the caller's connections. Connections are listed WITHOUT tokens and WITHOUT state: `id`, `provider_id`, `provider_name`, `status` (`pending_authorization | connected`), `scopes`, `connected_at`, `created_at`.
+
+### POST /api/integrations/:providerId/authorize
+
+(session required) Starts a flow: arms (or re-arms) the user's single connection for the provider with a fresh single-use `state`, stores the request's origin as the redirect URI, audits `integration.start`, and returns `{ "authorizationUrl" }` — the provider's authorization URL with `client_id`, `redirect_uri` (`<origin>/api/integrations/callback`), `response_type=code`, `scope` and `state`. The user opens this URL and authorizes at the provider. Behind a proxy the deployment must forward `Host` and `X-Forwarded-Proto`, or the provider's registered redirect URI will not match.
+
+### GET /api/integrations/callback?code&state
+
+(NO session by design — the provider redirects the user's browser here with `code` and `state`.) Completes the flow: the state identifies the pending connection, the code is exchanged for tokens at the provider's token endpoint, the connection becomes `connected` with the state cleared (single-use), and the audit log records `integration.connect`. The exchange is a real outbound POST with a 10-second timeout; when it fails (offline server, refused code, provider error) the answer is an honest **502** `token exchange failed: …` — a connection is never fabricated. Validation: missing `code` or `state` → 400; unknown or already-used state → 400.
+
+### DELETE /api/integrations/:integrationId
+
+(session required) Revokes the connection (ownership enforced, 404 for another user's or an unknown id). Audits `integration.revoke`. A revoked provider can simply be authorized again.
+
+Honest limitations: tokens (access and refresh) are stored in the database AS-IS — no encryption at rest and no automatic refresh in this MVP; the exchange needs outbound internet from the server; one connection per user+provider (re-authorizing replaces the pending state and drops the old tokens); no PKCE (confidential client, the secret stays server-side); and nothing consumes the connections yet — outbound actions and external webhooks firing workflows are later work, not claimed here.
