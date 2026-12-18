@@ -11,6 +11,7 @@ import { buildRouter } from './routes/routes.js';
 import { startSchedulerTimer } from './workflows/schedules.js';
 import { startBillingTimer } from './billing.js';
 import { startBackupTimer } from './backups.js';
+import { observeRequest, recordServerError } from './observability.js';
 import { HttpError, readBody, sendJson, RequestContext } from './router.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -69,9 +70,13 @@ function serveStatic(pathname: string, res: ServerResponse): boolean {
 }
 
 const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-  securityHeaders(res);
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const method = (req.method || 'GET').toUpperCase();
+  // Observability (tranche 7): every request — API, static, 404 — enters the
+  // in-memory counters here and settles on finish/close with its final
+  // status code. No user attribution (auth happens inside the handlers).
+  observeRequest(method, url.pathname, res);
+  securityHeaders(res);
 
   try {
     if (method === 'GET' || method === 'HEAD') {
@@ -106,6 +111,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         sendJson(res, err.status, { error: err.message });
       } else {
         console.error(`[nova] unhandled error on ${method} ${url.pathname}:`, err);
+        recordServerError(method, url.pathname, err instanceof Error ? err.message : String(err));
         sendJson(res, 500, { error: 'Internal server error' });
       }
     } else {
