@@ -135,10 +135,18 @@ const I18N = {
     authorize: 'تفويض', authorizing: 'جارٍ إنشاء الرابط…', revokeIntegration: 'إلغاء الربط',
     connectedBadge: 'مرتبط', pendingBadge: 'بانتظار التفويض', notConfigured: 'غير مُهيَّأ',
     openAuthorization: 'افتح رابط التفويض لإكمال الربط (الربط يكتمل في الخادم عند عودة المزوّد برمز التفويض)',
-    admin: 'الإدارة', adminHint: 'لوحة قراءة فقط لمديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. لا تعديل ولا ترقية مستخدمين في هذه الشريحة.',
+    admin: 'الإدارة', adminHint: 'لوحة مديري النظام (أول مستخدم يُسجَّل على قاعدة بيانات فارغة يصبح مديراً). تعرض المستخدمين مع استخدامهم الحي، والتكاليف على مستوى المنصة، والأعطال المسجَّلة (مسارات الوكلاء ومسارات العمل الفاشلة وإشعالات الجدولة الفاشلة — لا يوجد سجل أخطاء عام)، وحالة المخطط. التعديل الوحيد هو إدارة الأدوار (شريحة 4): ترقية مستخدم إلى مدير أو تنزيله، مع سجل تدقيق لكل تغيير — ولا يمكن تنزيل آخر مدير أبداً.',
     adminUsers: 'المستخدمون', adminErrors: 'الأعطال المسجَّلة', totalUsers: 'المستخدمون', adminsCount: 'المديرون',
     totalProjects: 'المشاريع', platformSpend: 'إجمالي التكلفة (رصيد)', failedRuns: 'مسارات فاشلة', scheduleFailures: 'إشعالات جدولة فاشلة',
     lastActivity: 'آخر نشاط', noErrors: 'لا أعطال مسجَّلة', adminBadge: 'مدير', schemaUpToDate: 'المخطط محدَّث', schemaPending: 'مخططات معلَّقة',
+    promoteToAdmin: 'ترقية إلى مدير', demoteToUser: 'تنزيل إلى مستخدم', toastRoleChanged: 'تم تغيير الدور',
+    teams: 'الفرق', teamsHint: 'فريق مجموعة مسمّاة من مستخدمي المنصة: مالك واحد (المُنشئ) وأعضاء. مالك المشروع يمكنه مشاركته مع فريق ينتمي إليه مشاركة قراءة فقط: يرى الأعضاء المشروع ومخرجاته وينزّلونها، ولا شيء غير ذلك — المحادثة والتشغيل والتعديل تبقى للمالك. لا دعوات بالبريد: يضيف المالك مستخدماً مسجَّلاً ببريده. الفريق ليس مؤسسة متعددة المستأجرين ولا يملك شيئاً.',
+    teamName: 'اسم الفريق', teamNameRequired: 'اسم الفريق مطلوب', teamDescription: 'وصف الفريق (اختياري)', createTeam: 'إنشاء فريق', noTeams: 'لا فرق بعد. أنشئ فريقاً لمشاركة مخرجاتك للقراءة.',
+    members: 'الأعضاء', membersCount: 'الأعضاء', sharedCount: 'المشاريع المشتركة', ownerRole: 'مالك', memberRole: 'عضو',
+    addMemberPlaceholder: 'بريد مستخدم مسجَّل', addMember: 'إضافة عضو', removeMember: 'إزالة', confirmDeleteTeam: 'حذف الفريق يحذف عضوياته ومشاركاته. متابعة؟',
+    sharedProjects: 'المشاريع المشتركة', noSharedProjects: 'لا مشاريع مشتركة مع هذا الفريق.', projectOwner: 'المالك',
+    viewShared: 'عرض', unshare: 'إلغاء المشاركة', shareProject: 'شارك مشروعك', shareBtn: 'مشاركة', shareHint: 'المشاركة قراءة فقط، وتتطلب أن تكون مالك المشروع وعضواً في الفريق.',
+    readOnlyBadge: 'قراءة فقط', status: 'الحالة',
     downloadPdf: 'تنزيل PDF', deckSections: 'أقسام', deckFailed: 'تعذّر مطابعة مخرجات النموذج للقالب — تحقق من إعداد مزود النموذج ثم أعد المحاولة.',
   },
   en: {
@@ -256,10 +264,18 @@ const I18N = {
     authorize: 'Authorize', authorizing: 'Building the link…', revokeIntegration: 'Revoke',
     connectedBadge: 'connected', pendingBadge: 'pending authorization', notConfigured: 'not configured',
     openAuthorization: 'Open the authorization link to finish connecting (the connection completes server-side when the provider redirects back with the code)',
-    admin: 'Admin', adminHint: 'A read-only console for administrators (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. No mutations and no user promotion in this tranche.',
+    admin: 'Admin', adminHint: 'The administrators console (the first user registered on an empty database bootstraps as admin). It shows users with their live usage, platform-wide costs, the recorded failures (failed agent runs, failed workflow runs and failed schedule fires — there is no general error log) and the schema state. Its only mutation is role management (tranche 4): promote a user to admin or demote them, every change audited — and the last administrator can never be demoted.',
     adminUsers: 'Users', adminErrors: 'Recorded failures', totalUsers: 'Users', adminsCount: 'Admins',
     totalProjects: 'Projects', platformSpend: 'Total spend (credits)', failedRuns: 'Failed runs', scheduleFailures: 'Failed schedule fires',
     lastActivity: 'Last activity', noErrors: 'No recorded failures', adminBadge: 'admin', schemaUpToDate: 'Schema up to date', schemaPending: 'Pending migrations',
+    promoteToAdmin: 'Promote to admin', demoteToUser: 'Demote to user', toastRoleChanged: 'Role changed',
+    teams: 'Teams', teamsHint: 'A team is a named group of platform users: one owner (the creator) and members. A project owner can share a project with a team they belong to READ-ONLY: members see the project and its artifacts and can download them — nothing more; chat, runs and edits stay with the owner. No email invitations: the owner adds an already-registered user by email. A team is not a multi-tenant organization and owns nothing.',
+    teamName: 'Team name', teamNameRequired: 'Team name is required', teamDescription: 'Description (optional)', createTeam: 'Create team', noTeams: 'No teams yet. Create one to share your outputs read-only.',
+    members: 'Members', membersCount: 'Members', sharedCount: 'Shared projects', ownerRole: 'owner', memberRole: 'member',
+    addMemberPlaceholder: 'A registered user\'s email', addMember: 'Add member', removeMember: 'Remove', confirmDeleteTeam: 'Deleting the team deletes its memberships and shares. Continue?',
+    sharedProjects: 'Shared projects', noSharedProjects: 'No projects shared with this team.', projectOwner: 'Owner',
+    viewShared: 'View', unshare: 'Unshare', shareProject: 'Share your project', shareBtn: 'Share', shareHint: 'Sharing is read-only and requires owning the project and belonging to the team.',
+    readOnlyBadge: 'read-only', status: 'Status',
     downloadPdf: 'Download PDF', deckSections: 'sections', deckFailed: 'The model output did not match the template — check the model provider setup and retry.',
   },
 };
@@ -310,6 +326,8 @@ const state = {
   models: [],
   artifacts: [],
   searchResults: null,
+  teamId: null,
+  sharedProjectId: null,
 };
 
 const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || I18N.ar[key] || key;
@@ -405,6 +423,7 @@ async function appHtml() {
       <button class="nav-item" data-nav="usage">${t('usage')}</button>
       <button class="nav-item" data-nav="account">${t('account')}</button>
       <button class="nav-item" data-nav="integrations">${t('integrations')}</button>
+      <button class="nav-item" data-nav="teams">${t('teams')}</button>
       ${state.user && state.user.role === 'admin' ? `<button class="nav-item" data-nav="admin">${t('admin')}</button>` : ''}
       <div class="section-title">${t('projects')}</div>
       ${state.projects.map((pr) => `
@@ -427,6 +446,7 @@ function overviewHtml() {
   if (state.nav === 'usage') return usageHtml();
   if (state.nav === 'account') return accountHtml();
   if (state.nav === 'integrations') return integrationsHtml();
+  if (state.nav === 'teams') return teamsHtml();
   if (state.nav === 'admin') return adminHtml();
   return `
     <div class="hero" style="padding-top:0">
@@ -539,6 +559,12 @@ function integrationsHtml() {
   return `<div class="card"><h3>${t('integrations')}</h3>
     <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('integrationsHint')}</div>
     <div class="loading" id="integrations-loading">…</div><div id="integrations-body"></div></div>`;
+}
+
+function teamsHtml() {
+  return `<div class="card"><h3>${t('teams')}</h3>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${t('teamsHint')}</div>
+    <div class="loading" id="teams-loading">…</div><div id="teams-body"></div></div>`;
 }
 
 function adminHtml() {
@@ -2216,6 +2242,201 @@ async function loadIntegrations() {
   }
 }
 
+/* ---------- teams (Phase 7, tranche 4 — read-only project sharing) ---------- */
+
+async function loadTeams() {
+  const body = document.getElementById('teams-body');
+  const loading = document.getElementById('teams-loading');
+  if (!body) return;
+  try {
+    if (state.sharedProjectId) { await renderSharedProject(body, loading); return; }
+    if (state.teamId) { await renderTeamDetail(body, loading); return; }
+    const data = await API.get('/api/teams');
+    const teams = data.teams || [];
+    if (loading) loading.remove();
+    body.innerHTML = `
+      <div style="margin-bottom:16px;padding:12px;border:1px solid var(--border,#333);border-radius:8px">
+        <input class="input" id="new-team-name" placeholder="${t('teamName')}" style="width:48%;margin-inline-end:8px" />
+        <input class="input" id="new-team-desc" placeholder="${t('teamDescription')}" style="width:38%;margin-inline-end:8px" />
+        <button class="btn btn-primary btn-sm" id="create-team-btn">${t('createTeam')}</button>
+      </div>
+      ${teams.length === 0 ? `<div class="empty-state">${t('noTeams')}</div>` : teams.map((tm) => `
+        <div class="file-row">
+          <div>
+            <strong>${esc(tm.name)}</strong>
+            <span class="badge">${tm.myRole === 'owner' ? t('ownerRole') : t('memberRole')}</span>
+            <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(tm.description || '')}</div>
+            <div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('membersCount')}: ${tm.memberCount} · ${t('sharedCount')}: ${tm.sharedProjectCount}</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sm" data-open-team="${tm.id}">${t('open')}</button>
+            ${tm.myRole === 'owner' ? `<button class="btn btn-sm btn-danger" data-delete-team="${tm.id}">${t('deleteTeam')}</button>` : `<button class="btn btn-sm btn-danger" data-leave-team="${tm.id}">${t('leaveTeam')}</button>`}
+          </div>
+        </div>`).join('')}`;
+    const createBtn = document.getElementById('create-team-btn');
+    if (createBtn) createBtn.onclick = async () => {
+      const name = document.getElementById('new-team-name').value.trim();
+      const description = document.getElementById('new-team-desc').value.trim();
+      if (!name) { toast(t('teamNameRequired')); return; }
+      try {
+        await API.post('/api/teams', { name, description });
+        toast(t('toastSaved'));
+        loadTeams();
+      } catch (err) { toast(err.message || t('toastError')); }
+    };
+    document.querySelectorAll('[data-open-team]').forEach((b) => {
+      b.onclick = () => { state.teamId = b.dataset.openTeam; loadTeams(); };
+    });
+    document.querySelectorAll('[data-delete-team]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm(t('confirmDeleteTeam'))) return;
+        try {
+          await API.del(`/api/teams/${b.dataset.deleteTeam}`);
+          state.teamId = null;
+          toast(t('toastSaved'));
+          loadTeams();
+        } catch (err) { toast(err.message || t('toastError')); }
+      };
+    });
+    document.querySelectorAll('[data-leave-team]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await API.post(`/api/teams/${b.dataset.leaveTeam}/leave`);
+          toast(t('toastSaved'));
+          loadTeams();
+        } catch (err) { toast(err.message || t('toastError')); }
+      };
+    });
+  } catch (err) {
+    if (loading) loading.textContent = err.message;
+  }
+}
+
+async function renderTeamDetail(body, loading) {
+  const team = await API.get(`/api/teams/${state.teamId}`);
+  if (loading) loading.remove();
+  const myId = state.user && state.user.id;
+  body.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <button class="btn btn-sm" id="back-to-teams">← ${t('back')}</button>
+      <strong>${esc(team.name)}</strong>
+      <span class="badge">${team.myRole === 'owner' ? t('ownerRole') : t('memberRole')}</span>
+    </div>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${esc(team.description || '')}</div>
+    <h4>${t('members')}</h4>
+    <table class="data">
+      <thead><tr><th>ID</th><th>${t('email')}</th><th>${t('name')}</th><th>${t('role')}</th><th></th></tr></thead>
+      <tbody>${team.members.map((m) => `
+        <tr><td>${m.id}</td><td style="direction:ltr;unicode-bidi:embed">${esc(m.email)}</td><td>${esc(m.name)}</td>
+        <td><span class="badge">${m.role === 'owner' ? t('ownerRole') : t('memberRole')}</span></td>
+        <td>${team.myRole === 'owner' && m.role !== 'owner' ? `<button class="btn btn-sm btn-danger" data-remove-member="${m.id}">${t('removeMember')}</button>` : ''}</td></tr>`).join('')}
+      </tbody>
+    </table>
+    ${team.myRole === 'owner' ? `
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <input class="input" id="add-member-email" placeholder="${t('addMemberPlaceholder')}" style="width:45%" />
+        <button class="btn btn-sm btn-primary" id="add-member-btn">${t('addMember')}</button>
+      </div>` : ''}
+    <h4 style="margin-top:20px">${t('sharedProjects')}</h4>
+    ${team.sharedProjects.length === 0 ? `<div class="empty-state">${t('noSharedProjects')}</div>` : team.sharedProjects.map((pr) => `
+      <div class="file-row">
+        <div>
+          <strong>${esc(pr.name)}</strong>
+          <div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('projectOwner')}: ${esc(pr.ownerEmail)}</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" data-view-shared="${pr.id}">${t('viewShared')}</button>
+          ${pr.ownerId === myId ? `<button class="btn btn-sm btn-danger" data-unshare="${pr.id}">${t('unshare')}</button>` : ''}
+        </div>
+      </div>`).join('')}
+    <div style="margin-top:12px">
+      <h4>${t('shareProject')}</h4>
+      <div style="display:flex;gap:8px">
+        <select class="input" id="share-project-select" style="width:45%">
+          ${(state.projects || []).map((pr) => `<option value="${pr.id}">${esc(pr.name)}</option>`).join('')}
+        </select>
+        <button class="btn btn-sm btn-primary" id="share-btn">${t('shareBtn')}</button>
+      </div>
+      <div class="meta" style="color:var(--text-muted);font-size:.78rem;margin-top:6px">${t('shareHint')}</div>
+    </div>`;
+  const backBtn = document.getElementById('back-to-teams');
+  if (backBtn) backBtn.onclick = () => { state.teamId = null; loadTeams(); };
+  const addBtn = document.getElementById('add-member-btn');
+  if (addBtn) addBtn.onclick = async () => {
+    const email = document.getElementById('add-member-email').value.trim();
+    if (!email) { toast(t('addMemberPlaceholder')); return; }
+    try {
+      await API.post(`/api/teams/${state.teamId}/members`, { email });
+      toast(t('toastSaved'));
+      loadTeams();
+    } catch (err) { toast(err.message || t('toastError')); }
+  };
+  document.querySelectorAll('[data-remove-member]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await API.del(`/api/teams/${state.teamId}/members/${b.dataset.removeMember}`);
+        toast(t('toastSaved'));
+        loadTeams();
+      } catch (err) { toast(err.message || t('toastError')); }
+    };
+  });
+  document.querySelectorAll('[data-unshare]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await API.del(`/api/projects/${b.dataset.unshare}/shares/${state.teamId}`);
+        toast(t('toastSaved'));
+        loadTeams();
+      } catch (err) { toast(err.message || t('toastError')); }
+    };
+  });
+  const shareBtn = document.getElementById('share-btn');
+  if (shareBtn) shareBtn.onclick = async () => {
+    const projectId = document.getElementById('share-project-select').value;
+    if (!projectId) { toast(t('noProjects')); return; }
+    try {
+      await API.post(`/api/projects/${projectId}/shares`, { teamId: Number(state.teamId) });
+      toast(t('toastSaved'));
+      loadTeams();
+    } catch (err) { toast(err.message || t('toastError')); }
+  };
+  document.querySelectorAll('[data-view-shared]').forEach((b) => {
+    b.onclick = () => { state.sharedProjectId = b.dataset.viewShared; loadTeams(); };
+  });
+}
+
+/** A member's read-only view of a shared project: the overview and its artifacts. */
+async function renderSharedProject(body, loading) {
+  const [project, artifactsRes] = await Promise.all([
+    API.get(`/api/projects/${state.sharedProjectId}`),
+    API.get(`/api/projects/${state.sharedProjectId}/artifacts`),
+  ]);
+  if (loading) loading.remove();
+  const artifacts = artifactsRes.artifacts || [];
+  body.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <button class="btn btn-sm" id="back-to-team">← ${t('back')}</button>
+      <strong>${esc(project.name)}</strong>
+      <span class="badge" style="color:var(--text-muted)">${t('readOnlyBadge')}</span>
+    </div>
+    <div class="meta" style="color:var(--text-muted);font-size:.8rem;margin-bottom:12px">${esc(project.description || '')} · ${t('status')}: ${esc(project.status)}</div>
+    <h4>${t('artifacts')}</h4>
+    ${artifacts.length === 0 ? `<div class="empty-state">${t('noArtifacts')}</div>` : artifacts.map((a) => `
+      <div class="file-row">
+        <div>
+          <strong>${esc(a.name)}</strong>
+          <span class="badge">${t('version')} ${a.version}</span>
+          <span class="badge">${esc(a.kind)}</span>
+          <div class="meta" style="color:var(--text-muted);font-size:.78rem">${esc(String(a.updated_at).slice(0, 16).replace('T', ' '))}</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${a.id}/download`)}">${t('download')}</a>
+          <a class="btn btn-sm" href="${API.fileUrl(`/api/artifacts/${a.id}/export/pdf`)}">PDF</a>
+        </div>
+      </div>`).join('')}`;
+  const backBtn = document.getElementById('back-to-team');
+  if (backBtn) backBtn.onclick = () => { state.sharedProjectId = null; loadTeams(); };
+}
+
 /* ---------- admin console (Phase 7, tranche 1) ---------- */
 
 async function loadAdmin() {
@@ -2247,13 +2468,35 @@ async function loadAdmin() {
     const users = usersRes.users || [];
     usersEl.innerHTML = users.length === 0 ? '<div class="empty-state">—</div>' : `
       <table class="data">
-        <thead><tr><th>ID</th><th>${t('email')}</th><th>${t('name')}</th><th>${t('credits')}</th><th>${t('totalProjects')}</th><th>${t('calls')}</th><th>${t('costLabel')}</th><th>${t('lastActivity')}</th></tr></thead>
+        <thead><tr><th>ID</th><th>${t('email')}</th><th>${t('name')}</th><th>${t('credits')}</th><th>${t('totalProjects')}</th><th>${t('calls')}</th><th>${t('costLabel')}</th><th>${t('lastActivity')}</th><th></th></tr></thead>
         <tbody>${users.map((u) => `
           <tr><td>${u.id}</td><td style="direction:ltr;unicode-bidi:embed">${esc(u.email)}</td><td>${esc(u.name)}${u.role === 'admin' ? ` <span class="badge">${t('adminBadge')}</span>` : ''}</td>
           <td>${fmt(u.credits)}</td><td>${u.projects}</td><td>${u.calls}</td><td>${Number(u.cost_credits).toFixed(3)}</td>
-          <td>${u.last_activity ? esc(String(u.last_activity).slice(0, 19).replace('T', ' ')) : '—'}</td></tr>`).join('')}
+          <td>${u.last_activity ? esc(String(u.last_activity).slice(0, 19).replace('T', ' ')) : '—'}</td>
+          <td>${u.role === 'admin'
+            ? `<button class="btn btn-sm btn-danger" data-demote="${u.id}">${t('demoteToUser')}</button>`
+            : `<button class="btn btn-sm" data-promote="${u.id}">${t('promoteToAdmin')}</button>`}</td></tr>`).join('')}
         </tbody>
       </table>`;
+    const roleChange = async (userId, role) => {
+      try {
+        const res = await API.post(`/api/admin/users/${userId}/role`, { role });
+        toast(`${t('toastRoleChanged')}: ${res.role}`);
+        loadAdmin();
+      } catch (err) { toast(err.message || t('toastError')); }
+    };
+    document.querySelectorAll('[data-promote]').forEach((b) => {
+      b.onclick = () => {
+        const u = users.find((x) => x.id === Number(b.dataset.promote));
+        if (u && confirm(`${t('promoteToAdmin')} ${u.email}?`)) roleChange(u.id, 'admin');
+      };
+    });
+    document.querySelectorAll('[data-demote]').forEach((b) => {
+      b.onclick = () => {
+        const u = users.find((x) => x.id === Number(b.dataset.demote));
+        if (u && confirm(`${t('demoteToUser')} ${u.email}?`)) roleChange(u.id, 'user');
+      };
+    });
     const errors = errorsRes.errors || [];
     errorsEl.innerHTML = errors.length === 0 ? `<div class="empty-state">${t('noErrors')}</div>` : `
       <table class="data">
@@ -2290,6 +2533,7 @@ function render() {
     if (state.tab === 'usage' || state.nav === 'usage') loadUsage();
     if (state.nav === 'account') loadAccount();
     if (state.nav === 'integrations') loadIntegrations();
+    if (state.nav === 'teams') loadTeams();
     if (state.nav === 'admin') loadAdmin();
   }).catch((err) => {
     if (err.message && (err.message.includes('401') || err.message.toLowerCase().includes('authentication'))) {
@@ -2376,7 +2620,11 @@ function wireLanding() {
 
 function wireApp() {
   document.querySelectorAll('[data-nav]').forEach((b) => {
-    b.onclick = () => { state.nav = b.dataset.nav; state.project = null; render(); };
+    b.onclick = () => {
+      state.nav = b.dataset.nav; state.project = null;
+      if (b.dataset.nav !== 'teams') { state.teamId = null; state.sharedProjectId = null; }
+      render();
+    };
   });
   document.querySelectorAll('[data-project]').forEach((b) => {
     b.onclick = () => openProject(b.dataset.project);
