@@ -32,6 +32,9 @@ import {
 import {
   createWorkflowSchedule, listProjectSchedules, deleteWorkflowSchedule, runDueSchedules,
 } from '../workflows/schedules.js';
+import {
+  providerCatalog, listIntegrations, startIntegrationFlow, completeIntegrationFlow, revokeIntegration,
+} from '../integrations/hub.js';
 import { getBrandingKit, saveBrandingKit, buildBrandPrompt, kitHasContent } from '../creative/branding.js';
 import { deckTemplateCatalog, generateProjectDeck, listProjectDecks, getDeckArtifact } from '../creative/decks.js';
 import { ImageGateway, createDefaultImageGateway } from '../gateway/image-registry.js';
@@ -42,6 +45,18 @@ import { renderDeckPdf } from '../exports/deck.js';
 import { getProjectBudget, setProjectBudget, getUserBudget, setUserBudget, userSpend, projectSpend } from '../budget.js';
 
 interface ProjectRecord { id: number; user_id: number; name: string; description: string; status: string; created_at: string; updated_at: string; }
+
+/**
+ * The request's origin (for OAuth redirect URIs). Behind a proxy the
+ * deployment must forward Host and X-Forwarded-Proto, or the provider's
+ * registered redirect URI will not match — stated, not guessed.
+ */
+function requestOrigin(ctx: RequestContext): string {
+  const host = typeof ctx.req.headers['host'] === 'string' && ctx.req.headers['host'] ? ctx.req.headers['host'] : '127.0.0.1';
+  const forwarded = ctx.req.headers['x-forwarded-proto'];
+  const proto = typeof forwarded === 'string' && forwarded ? forwarded.split(',')[0].trim() : 'http';
+  return `${proto}://${host}`;
+}
 
 export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: ImageGateway = createDefaultImageGateway()): Router {
   const router = new Router();
@@ -874,6 +889,40 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
   router.post('/api/scheduler/tick', async (ctx) => {
     await withAuth(ctx);
     return { tick: await runDueSchedules(db, gateway) };
+  });
+
+  // ---------- Integrations hub: OAuth connections (Phase 6, tranche 5) ----------
+  // User-scoped (not project-scoped): a connection binds the user to an
+  // external provider via OAuth 2.0 authorization code. A provider is
+  // enabled only when BOTH its env vars are set (unconfigured answers a
+  // clear 400). The callback is unauthenticated BY DESIGN — the provider
+  // redirects the browser to it with code+state, and the single-use state
+  // binds the callback to the user who started the flow. Tokens are stored
+  // as-is (documented honestly: no encryption at rest, no refresh), and
+  // never leave the server: the list endpoint strips them. The token
+  // exchange needs outbound internet; offline it fails with an honest 502
+  // and never fabricates a connection.
+  router.get('/api/integrations', async (ctx) => {
+    const user = await withAuth(ctx);
+    return { providers: providerCatalog(), integrations: await listIntegrations(db, user.id) };
+  });
+
+  router.post('/api/integrations/:providerId/authorize', async (ctx) => {
+    const user = await withAuth(ctx);
+    return await startIntegrationFlow(db, user.id, String(ctx.params.providerId), requestOrigin(ctx) + '/api/integrations/callback');
+  });
+
+  router.get('/api/integrations/callback', async (ctx) => {
+    // No session: the provider's redirect arrives in the user's browser
+    // with no API token. The state alone identifies (and authorizes
+    // completion of) the pending connection.
+    return { integration: await completeIntegrationFlow(db, ctx.query.get('code') || '', ctx.query.get('state') || '') };
+  });
+
+  router.delete('/api/integrations/:integrationId', async (ctx) => {
+    const user = await withAuth(ctx);
+    await revokeIntegration(db, user.id, Number(ctx.params.integrationId));
+    return { ok: true };
   });
 
   // ---------- Creative Studio: branding kit (Phase 4, tranche 2) ----------
