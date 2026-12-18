@@ -19,6 +19,7 @@
 | Cost abuse | credits balance checked before paid operations; per-call usage records; admin credit adjustments are audited, require a reason and can never leave a negative balance (tranche 5) |
 | Tool execution | tools run server-side only, scoped to the conversation's project; failures are reported back to the model (`{ok: false, error}`), never thrown to the client; the loop is capped at 3 rounds |
 | Schema changes | versioned migration registry only — never ad-hoc DDL; pending migrations apply transactionally and are recorded in the `schema_migrations` ledger (drift visible via `GET /api/health`) |
+| Backup & restore | admin-only via `requireAdmin`, every action audited (`backup.created`/`restored`/`deleted`); dumps validated before restore executes anything (unknown tables/identifiers answer 400); restore is one transaction; no durability claims — files sit on the same disk (tranche 6) |
 
 ## AI-specific controls
 
@@ -29,7 +30,7 @@
 
 ## Not yet implemented (planned)
 
-CSRF (Bearer-token API mitigates for now; required before cookie auth), malware scanning of uploads, encryption-at-rest configuration (MFA/TOTP secrets and OAuth tokens are stored as-is), backup/restore automation, dependency scanning in CI beyond npm audit. Landed already (Phase 7): in-memory rate limiting (tranche 2), TOTP multi-factor authentication (tranche 3), and audited role management with the last-administrator guard plus single-tenant teams with read-only project sharing (tranche 4). See ROADMAP Phase "Quality & Security".
+CSRF (Bearer-token API mitigates for now; required before cookie auth), malware scanning of uploads, encryption-at-rest configuration (MFA/TOTP secrets, OAuth tokens and backup dump files are stored as-is), dependency scanning in CI beyond npm audit. Landed already (Phase 7): in-memory rate limiting (tranche 2), TOTP multi-factor authentication (tranche 3), audited role management with the last-administrator guard plus single-tenant teams with read-only project sharing (tranche 4), the credits ledger with audited never-negative adjustments (tranche 5), and file-based backups with an exact-snapshot restore (tranche 6). See ROADMAP Phase "Quality & Security".
 
 ## Reporting
 
