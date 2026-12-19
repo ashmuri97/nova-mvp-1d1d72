@@ -116,7 +116,11 @@ Known Phase-2 limitations (honest):
 
 ## Next
 
-(Phase 7 and Phase 8 are COMPLETE below; Phase 9 "Advanced Automation" is underway below — its first two tranches, workflow data piping and the port-retry listen fix, are merged)
+(Phase 7 and Phase 8 are COMPLETE below; Phase 9 "Advanced Automation" is underway below — its first three tranches, workflow data piping, the port-retry listen fix and env-file loading, are merged)
+
+## Done — Phase 9 (Advanced Automation, tranche 3)
+
+- ✓ Env file loading (`apps/api/package.json` + `README.md` + `.env.example`, NO migration, no new code) — a documentation promise the code never kept: the README and `.env.example` told operators to copy the file to `.env` and adjust it, but the start script ran plain `node dist/src/server.js` — no `--env-file` flag, no dotenv package (the zero-dependency philosophy enforced by the ciguard tests forbids one), no manual parser: a root `.env` was silently ignored, and an operator who put a provider key in it restarted to a still-disabled provider. The fix keeps zero dependencies: `npm start` and `npm run dev` now invoke node with `--env-file-if-exists=../../.env` (Node ≥ 22.9, and engines already requires ≥ 22.13). npm runs workspace scripts with the workspace directory as cwd — the same proven fact that makes `npm test`'s relative `dist/test/*.test.js` work in CI — so the path resolves to the repository root, exactly where the docs always said the file lives. Precedence is Node's own documented rule: variables already set in the real environment always win over the file, so shell-, container- and service-manager-provided configuration is never shadowed (verified live: a shell PORT beats the file's PORT, and a provider key + model placed in the file are picked up and show the external model enabled). The `-if-exists` variant keeps bare checkouts unchanged: with no `.env`, node prints one informational line ("../../.env not found. Continuing without it.") and continues with defaults — CI's smoke step runs the built server directly and never reads the file. The same tranche fixes the `dev` script's broken entry path (`dist/server.js` never existed; the build has always emitted `dist/src/server.js`). Honest scope: `npm test` deliberately does NOT load `.env` (tests stay hermetic), only the repository-root `.env` is read (an `apps/api/.env` is ignored, stated not hidden), and the flag is a Node runtime capability, not app code — the application still reads only `process.env`. (ADR-034.)
 
 ## Done — Phase 9 (Advanced Automation, tranche 2)
 
@@ -222,6 +226,10 @@ Known Phase-2 limitations (honest):
 - Port-retry listen fix (stale 'listening' callbacks after EADDRINUSE retries
   printed the startup banner once per attempt AND started the scheduler,
   billing and backup timers once per attempt — bug fix, tranche 2 above)
+- Env file loading (the README promised a repository-root `.env` but no code
+  ever read it; npm start / dev now load it via node's own
+  `--env-file-if-exists`, zero dependencies, real env vars always win —
+  bug fix, tranche 3 above)
 - Honestly NOT built yet (candidates for later tranches, no promises):
   background/async execution (the synchronous-inside-the-request policy
   stands), mid-run cancel, and external webhooks firing workflows (the
