@@ -63,7 +63,7 @@ npm run build
 npm start          # API + web UI on http://127.0.0.1:8787
 ```
 
-Copy `.env.example` to `.env` and adjust (DB path, port, optional OpenAI-compatible provider).
+Copy `.env.example` to `.env` (repository root) and adjust (DB path, port, optional OpenAI-compatible provider). `npm start` and `npm run dev` load it automatically via `node --env-file-if-exists=../../.env` (Node ≥ 22.9; npm runs workspace scripts with the workspace directory as cwd, so the path resolves to the repository root). Variables already set in your shell environment always take precedence over the file.
 
 Run the test suite:
 
