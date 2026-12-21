@@ -671,7 +671,15 @@ Creates a schedule (session required). Request: `{ "workflowId", "intervalMinute
 
 ### GET /api/projects/:id/schedules
 
-The project's schedules with their workflow names, each row carrying `interval_minutes`, `last_run_at` (null until it has fired) and `next_run_at`.
+The project's schedules with their workflow names, each row carrying `interval_minutes`, `last_run_at` (null until it has fired), `next_run_at` and `enabled` (boolean — false while suspended, Phase 9 tranche 4).
+
+### POST /api/projects/:id/schedules/:scheduleId/disable
+
+Suspends a schedule without deleting it (session required; ownership enforced, 404 for another user's or an unknown id). A disabled schedule is invisible to the sweep — never due, never advanced — and its `next_run_at` is kept, so windows that pass while disabled are skipped exactly like server downtime (no catch-up). Returns the updated `{ "schedule" }`. Audits `schedule.disable`.
+
+### POST /api/projects/:id/schedules/:scheduleId/enable
+
+Resumes a suspended schedule (same ownership and 404 rules as disable). Because `next_run_at` was kept, re-enabling behaves exactly like recovering from downtime: the next tick fires the schedule once if it is overdue — never a backfill of the disabled period. Returns the updated `{ "schedule" }`. Audits `schedule.enable`.
 
 ### DELETE /api/projects/:id/schedules/:scheduleId
 
@@ -683,9 +691,9 @@ Runs the sweep now (session required). Returns `{ "tick": { "due", "fired", "fai
 
 ### How the sweep behaves
 
-Every due schedule fires its workflow synchronously inside the sweep, and every fired run records what started it (`triggered_by` = `schedule`, shown as a schedule badge in the web client). A fire that errors is audited (`schedule.fire` with the failure) and skipped — the sweep never throws and never stops for the next schedule — and the schedule still advances: one attempt per interval, win or lose, so a broken schedule does not hammer the gateway on every tick. The workflow's own guardrails apply unchanged: budgets enforced, first failure stops the pipeline, and the approval gate means a scheduled run starts `pending_approval` and executes **nothing** until a human approves — the schedule cannot approve.
+Every due schedule fires its workflow synchronously inside the sweep, and every fired run records what started it (`triggered_by` = `schedule`, shown as a schedule badge in the web client). A disabled schedule (the endpoints above) is invisible to the sweep: not due, not advanced. A fire that errors is audited (`schedule.fire` with the failure) and skipped — the sweep never throws and never stops for the next schedule — and the schedule still advances: one attempt per interval, win or lose, so a broken schedule does not hammer the gateway on every tick. The workflow's own guardrails apply unchanged: budgets enforced, first failure stops the pipeline, and the approval gate means a scheduled run starts `pending_approval` and executes **nothing** until a human approves — the schedule cannot approve.
 
-Honest limitations: the timer lives inside the API process — while the process is down nothing fires, and there is **no catch-up**: a long-missed schedule fires once at the next tick and the following run is one interval from that moment (missed windows are skipped, never backfilled); fixed intervals only — no cron expressions and no timezone configuration; the sweep's language for chat steps is the schedule owner's locale; and there is no enable/disable flag (delete and recreate — the honest off switch).
+Honest limitations: the timer lives inside the API process — while the process is down nothing fires, and there is **no catch-up**: a long-missed schedule fires once at the next tick and the following run is one interval from that moment (missed windows are skipped, never backfilled — the disabled period is treated the same way); fixed intervals only — no cron expressions and no timezone configuration; the sweep's language for chat steps is the schedule owner's locale; and the enable/disable flag (Phase 9 tranche 4) suspends firing only — it does not pause an in-flight run (none can be in flight: execution is synchronous inside the tick), and deletion remains the permanent off switch.
 
 ## Agents & Automation: integrations hub — Phase 6 (tranche 5)
 
