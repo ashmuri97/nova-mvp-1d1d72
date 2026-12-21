@@ -710,6 +710,29 @@ export const MIGRATIONS: MigrationDefinition[] = [
       "CREATE TABLE IF NOT EXISTS backups (id BIGSERIAL PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled')), status TEXT NOT NULL CHECK (status IN ('completed', 'failed')), file_name TEXT NOT NULL DEFAULT '', tables_count BIGINT NOT NULL DEFAULT 0, rows_count BIGINT NOT NULL DEFAULT 0, bytes BIGINT NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', actor_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
     ],
   },
+  {
+    version: 16,
+    name: 'schedule-enabled-flag',
+    // Schedule pause (Phase 9, tranche 4): an explicit enabled flag so a
+    // schedule can be suspended WITHOUT deleting it. Semantics: disabled is
+    // downtime, not deletion — the sweep never sees a disabled schedule (it
+    // is not due and does not advance) and next_run_at is kept, so windows
+    // that pass while disabled are skipped exactly like server downtime
+    // (the no-catch-up policy) and the first tick after re-enabling fires
+    // it once if overdue. SQLite has no ADD COLUMN IF NOT EXISTS: like
+    // migration 9, the ALTER is guarded by a PRAGMA check so a re-run is a
+    // true no-op. Pre-existing rows converge to enabled = 1 (the DEFAULT).
+    sqliteSql: [],
+    sqliteProcedural: (db: DatabaseSync) => {
+      const cols = db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === 'enabled')) {
+        db.exec('ALTER TABLE schedules ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
+      }
+    },
+    postgresSql: [
+      'ALTER TABLE schedules ADD COLUMN IF NOT EXISTS enabled INTEGER NOT NULL DEFAULT 1;',
+    ],
+  },
 ];
 
 export const LATEST_MIGRATION_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1].version;

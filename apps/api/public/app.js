@@ -125,10 +125,10 @@ const I18N = {
     deleteTrigger: 'حذف المشغِّل',
     eventFileUploaded: 'رفع ملف', eventCommitCreated: 'إنشاء لقطة git', eventAnalysisCompleted: 'اكتمال تحليل', eventTestsCompleted: 'اكتمال اختبارات', eventReviewCompleted: 'اكتمال مراجعة',
     triggeredBy: 'أطلقه',
-    schedules: 'الجدولة الزمنية', schedulesHint: 'يربط جدولٌ مساراً بفاصل زمني ثابت، فيطلق المسار تلقائياً عند حلول موعده — تنفيذاً متزامناً داخل نبضة المجرِّح التي تجتاز الجداول المستحقة (مؤقّت داخل عملية الخادم كل دقيقة، أو نقطة /api/scheduler/tick يدوية). لا تعويض عن نوافذ فائتة، والمحاولة الفاشلة تدوَّن ويتقدم الجدول رغمها (محاولة واحدة لكل فاصل). جدولٌ واحد لكل مسار، ومسار مشترط للموافقة يبقى منتظراً — الجدولة لا تستطيع الموافقة.',
+    schedules: 'الجدولة الزمنية', schedulesHint: 'يربط جدولٌ مساراً بفاصل زمني ثابت، فيطلق المسار تلقائياً عند حلول موعده — تنفيذاً متزامناً داخل نبضة المجرِّح التي تجتاز الجداول المستحقة (مؤقّت داخل عملية الخادم كل دقيقة، أو نقطة /api/scheduler/tick يدوية). لا تعويض عن نوافذ فائتة، والمحاولة الفاشلة تدوَّن ويتقدم الجدول رغمها (محاولة واحدة لكل فاصل). جدولٌ واحد لكل مسار، ومسار مشترط للموافقة يبقى منتظراً — الجدولة لا تستطيع الموافقة. يمكن تعطيل جدولة مؤقتاً دون حذفها: الجدول المعطّل غير مرئي للمجرِّح ولا يتقدم، والنوافذ الفائتة أثناء التعطيل تُفقد بلا تعويض (كانقطاع الخادم)، وبعد التفعيل يُطلق مرة واحدة في أول نبضة إذا حلّ موعده.',
     scheduleWorkflow: 'المسار المستهدف', scheduleInterval: 'الفاصل الزمني', createSchedule: 'إنشاء جدولة', creatingSchedule: 'جارٍ الإنشاء…',
     noSchedules: 'لا جدولة بعد. اختر مساراً وفاصلاً زمنياً ثم أنشئ الجدولة.',
-    deleteSchedule: 'حذف الجدولة',
+    deleteSchedule: 'حذف الجدولة', disableSchedule: 'تعطيل', enableSchedule: 'تفعيل', schedulePaused: 'معطّلة',
     interval5m: 'كل 5 دقائق', interval15m: 'كل 15 دقيقة', interval30m: 'كل 30 دقيقة', interval1h: 'كل ساعة', interval6h: 'كل 6 ساعات', interval12h: 'كل 12 ساعة', interval1d: 'يومياً',
     scheduleBadge: 'جدولة زمنية', nextRun: 'التشغيل القادم', lastRun: 'آخر تشغيل', neverRun: 'لم يُشغَّل بعد',
     integrations: 'التكاملات', integrationsHint: 'اربط حسابك بمزوّدين خارجيين عبر OAuth 2.0 (تفويض رمز التخويل). المزوّد يُفعَّل فقط عند ضبط مفتاحَيه في بيئة الخادم، والرموز تُخزَّن كما هي افتراضياً مع تشفير ساكن اختياري عند ضبط NOVA_ENCRYPTION_KEY (المرحلة 8)، ولا تحديث تلقائي، وتبادل الرمز يتطلب اتصالاً خارجياً من الخادم — لا اتصال مُفبرَك أبداً. هذه الشريحة طبقة الربط فقط: لا ميزة تستهلك الرموز بعد.',
@@ -270,10 +270,10 @@ const I18N = {
     deleteTrigger: 'Delete trigger',
     eventFileUploaded: 'file uploaded', eventCommitCreated: 'git commit created', eventAnalysisCompleted: 'analysis completed', eventTestsCompleted: 'tests completed', eventReviewCompleted: 'review completed',
     triggeredBy: 'fired by',
-    schedules: 'Schedules', schedulesHint: 'A schedule binds a workflow to a fixed interval and the workflow runs automatically when its time comes — synchronously inside the sweep that finds it due (an in-process 1-minute server timer, or the manual /api/scheduler/tick). No catch-up for missed windows, and a failed attempt is audited while the schedule still advances (one attempt per interval). One schedule per workflow; a gated workflow stays pending_approval — schedules cannot approve.',
+    schedules: 'Schedules', schedulesHint: 'A schedule binds a workflow to a fixed interval and the workflow runs automatically when its time comes — synchronously inside the sweep that finds it due (an in-process 1-minute server timer, or the manual /api/scheduler/tick). No catch-up for missed windows, and a failed attempt is audited while the schedule still advances (one attempt per interval). One schedule per workflow; a gated workflow stays pending_approval — schedules cannot approve. A schedule can be suspended without deleting it: a disabled schedule is invisible to the sweep and never advances, windows missed while disabled are lost with no catch-up (exactly like server downtime), and after re-enabling it fires once at the first tick when due.',
     scheduleWorkflow: 'Target workflow', scheduleInterval: 'Interval', createSchedule: 'Create schedule', creatingSchedule: 'Creating…',
     noSchedules: 'No schedules yet. Pick a workflow and an interval, then create the schedule.',
-    deleteSchedule: 'Delete schedule',
+    deleteSchedule: 'Delete schedule', disableSchedule: 'Disable', enableSchedule: 'Enable', schedulePaused: 'paused',
     interval5m: 'every 5 minutes', interval15m: 'every 15 minutes', interval30m: 'every 30 minutes', interval1h: 'hourly', interval6h: 'every 6 hours', interval12h: 'every 12 hours', interval1d: 'daily',
     scheduleBadge: 'schedule', nextRun: 'next run', lastRun: 'last run', neverRun: 'never ran yet',
     integrations: 'Integrations', integrationsHint: 'Connect your account to external providers over OAuth 2.0 (authorization code). A provider is enabled only when both of its server env keys are set, tokens are stored as-is by default with opt-in encryption at rest when NOVA_ENCRYPTION_KEY is set (Phase 8), no auto refresh, and the token exchange needs outbound internet from the server — a connection is never fabricated. This tranche is the connection layer only: no feature consumes the tokens yet.',
@@ -1254,11 +1254,14 @@ async function tabContentHtml() {
           const intervalLabel = t((INTERVAL_OPTIONS.find((o) => o.value === s.interval_minutes) || { key: 'interval1h' }).key);
           return `
           <div class="file-row">
-            <div><span class="badge">⏰ ${intervalLabel}</span>
+            <div><span class="badge">${s.enabled ? '⏰' : '⏸'} ${intervalLabel}${s.enabled ? '' : ' · ' + t('schedulePaused')}</span>
               <strong>${esc(s.workflow_name || ('#' + s.workflow_id))}</strong>
               <div class="meta" style="color:var(--text-muted);font-size:.78rem">${t('nextRun')}: ${esc(s.next_run_at)} · ${t('lastRun')}: ${s.last_run_at ? esc(s.last_run_at) : t('neverRun')}</div>
             </div>
-            <div><button class="btn btn-sm btn-danger" data-delete-schedule="${s.id}">${t('deleteSchedule')}</button></div>
+            <div>${s.enabled
+              ? `<button class="btn btn-sm" data-disable-schedule="${s.id}">${t('disableSchedule')}</button>`
+              : `<button class="btn btn-sm btn-primary" data-enable-schedule="${s.id}">${t('enableSchedule')}</button>`}
+              <button class="btn btn-sm btn-danger" data-delete-schedule="${s.id}">${t('deleteSchedule')}</button></div>
           </div>`;
         }).join('')}
       </div>`;
@@ -2104,6 +2107,17 @@ async function createScheduleAction() {
 async function deleteScheduleAction(id) {
   try {
     await API.del(`/api/projects/${state.project.id}/schedules/${id}`);
+    toast(t('toastSaved'));
+  } catch (err) {
+    toast(err.message || t('toastError'));
+  } finally {
+    render();
+  }
+}
+
+async function toggleScheduleAction(id, enable) {
+  try {
+    await API.post(`/api/projects/${state.project.id}/schedules/${id}/${enable ? 'enable' : 'disable'}`, {});
     toast(t('toastSaved'));
   } catch (err) {
     toast(err.message || t('toastError'));
@@ -2965,6 +2979,8 @@ function wireApp() {
   const createScheduleBtn = document.getElementById('create-schedule-btn');
   if (createScheduleBtn) createScheduleBtn.onclick = createScheduleAction;
   document.querySelectorAll('[data-delete-schedule]').forEach((b) => { b.onclick = () => deleteScheduleAction(Number(b.dataset.deleteSchedule)); });
+  document.querySelectorAll('[data-disable-schedule]').forEach((b) => { b.onclick = () => toggleScheduleAction(Number(b.dataset.disableSchedule), false); });
+  document.querySelectorAll('[data-enable-schedule]').forEach((b) => { b.onclick = () => toggleScheduleAction(Number(b.dataset.enableSchedule), true); });
   const deckTemplateSel = document.getElementById('deck-template');
   if (deckTemplateSel) {
     deckTemplateSel.onchange = () => {

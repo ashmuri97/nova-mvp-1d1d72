@@ -13,7 +13,7 @@ import type { DataStore } from '../src/store/types.js';
 import type { CompletionRequest, CompletionResult, ModelInfo } from '../src/gateway/types.js';
 import { createWorkflow, listWorkflowRuns } from '../src/workflows/runtime.js';
 import {
-  createWorkflowSchedule, listProjectSchedules, deleteWorkflowSchedule, runDueSchedules,
+  createWorkflowSchedule, listProjectSchedules, deleteWorkflowSchedule, setScheduleEnabled, runDueSchedules,
   startSchedulerTimer,
 } from '../src/workflows/schedules.js';
 
@@ -281,6 +281,54 @@ test('the in-process timer fires due schedules on its own ticks', async () => {
   }
 });
 
+// ---------- enable/disable (Phase 9, tranche 4) ----------
+
+test('disable suspends a schedule honestly: invisible to the sweep, never advanced, one fire after re-enabling', async () => {
+  const db = freshDb();
+  const { userId, projectId } = await seededProject(db, 'sched-toggle@nova.test');
+  const wf = await simpleWorkflow(db, userId, projectId, 'مسار متوقف');
+  const schedule = await createWorkflowSchedule(db, userId, projectId, { workflowId: wf.id, intervalMinutes: 5 });
+  assert.equal(schedule.enabled, true, 'a new schedule is enabled by default');
+
+  // Ownership like delete: a stranger and an unknown id both answer 404.
+  const stranger = await registerUser(db, 'sched-toggle-other@nova.test', 'password123', 'غريب');
+  await assert.rejects(() => setScheduleEnabled(db, stranger.id, schedule.id, false), /Schedule not found/);
+  await assert.rejects(() => setScheduleEnabled(db, userId, 999999, false), /Schedule not found/);
+
+  const disabled = await setScheduleEnabled(db, userId, schedule.id, false);
+  assert.equal(disabled.enabled, false);
+
+  // Three days overdue BUT disabled: the sweep does not even see it — not
+  // due, not fired, and NOT advanced (disable is downtime, not deletion).
+  const overdue = new Date(Date.parse(schedule.next_run_at) + 3 * 24 * 60 * 60_000);
+  const frozen = await runDueSchedules(db, stubGateway(), overdue);
+  assert.equal(frozen.due, 0, 'a disabled schedule is never due');
+  assert.equal(frozen.fired, 0);
+  assert.equal((await listWorkflowRuns(db, userId, wf.id)).length, 0);
+  const still = (await listProjectSchedules(db, projectId))[0];
+  assert.equal(still.enabled, false);
+  assert.equal(still.last_run_at, null, 'a disabled schedule does not advance');
+  assert.equal(still.next_run_at, schedule.next_run_at, 'next_run_at is kept while disabled');
+
+  // Re-enabling after three missed days fires ONCE (no catch-up through
+  // the disabled period) and advances from that moment.
+  await setScheduleEnabled(db, userId, schedule.id, true);
+  const sweep = await runDueSchedules(db, stubGateway(), overdue);
+  assert.equal(sweep.due, 1);
+  assert.equal(sweep.fired, 1);
+  const runs = await listWorkflowRuns(db, userId, wf.id);
+  assert.equal(runs.length, 1, 'one fire after re-enabling — never a backfill');
+  const after = (await listProjectSchedules(db, projectId))[0];
+  assert.equal(after.enabled, true);
+  assert.equal(after.last_run_at, overdue.toISOString());
+  assert.equal(after.next_run_at, new Date(overdue.getTime() + 5 * 60_000).toISOString());
+
+  const toggleAudit = await db.all<{ action: string }>(
+    "SELECT action FROM audit_log WHERE action IN ('schedule.enable', 'schedule.disable') ORDER BY id"
+  );
+  assert.deepEqual(toggleAudit.map((a) => a.action), ['schedule.disable', 'schedule.enable']);
+});
+
 // ---------- migration ----------
 
 test('migration 10 (workflow-schedules) registers, lands in the ledger, and enforces its constraints', async () => {
@@ -316,6 +364,27 @@ test('migration 10 (workflow-schedules) registers, lands in the ledger, and enfo
     ),
     /CHECK/
   );
+});
+
+test('migration 16 (schedule-enabled-flag) registers, lands in the ledger, and adds the column with enabled default', async () => {
+  const versions = MIGRATIONS.map((m) => m.version);
+  assert.ok(versions.includes(16));
+  assert.ok(versions.indexOf(16) > versions.indexOf(15), 'migration 16 follows 15');
+  const db = freshDb();
+  const status = await migrationStatus(db);
+  assert.equal(status.latest, versions[versions.length - 1]);
+  assert.ok(status.applied.some((m) => m.version === 16 && m.name === 'schedule-enabled-flag'), 'version 16 is applied and named');
+  const cols = await db.all<{ name: string }>('PRAGMA table_info(schedules)');
+  assert.ok(cols.some((c) => c.name === 'enabled'), 'the enabled column exists');
+
+  const { userId, projectId } = await seededProject(db, 'sched-mig16@nova.test');
+  const wf = await simpleWorkflow(db, userId, projectId, 'مسار التفعيل');
+  const schedule = await createWorkflowSchedule(db, userId, projectId, { workflowId: wf.id, intervalMinutes: 60 });
+  assert.equal(schedule.enabled, true, 'the column default converges new rows to enabled');
+  // The flag is a real storage state, not a derived one.
+  await db.run('UPDATE schedules SET enabled = 0 WHERE id = ?', [schedule.id]);
+  const listed = await listProjectSchedules(db, projectId);
+  assert.equal(listed[0].enabled, false, 'the stored 0 surfaces as disabled');
 });
 
 // ---------- HTTP deployment ----------
@@ -403,6 +472,31 @@ test('schedule endpoints over HTTP: create, tick fires nothing early, a real due
   assert.equal(runsData.runs.length, 1, 'the tick fired exactly one run');
   assert.equal(runsData.runs[0].status, 'completed');
   assert.equal(runsData.runs[0].triggered_by, 'schedule');
+
+  // Phase 9, tranche 4 over HTTP: disable makes the schedule invisible to
+  // the tick (not due even when overdue), and re-enabling fires the kept
+  // overdue window exactly once — the pause behaved like downtime.
+  const disabledRes = await fetch(`${base}/api/projects/${project.id}/schedules/${schedule.id}/disable`, { method: 'POST', headers: authHeaders });
+  assert.equal(disabledRes.status, 200);
+  assert.equal(((await disabledRes.json()) as { schedule: { enabled: boolean } }).schedule.enabled, false);
+  await dbHandle.run('UPDATE schedules SET next_run_at = ? WHERE id = ?', [new Date(Date.now() - 60_000).toISOString(), schedule.id]);
+  const pausedTick = await fetch(`${base}/api/scheduler/tick`, { method: 'POST', headers: authHeaders });
+  const pausedData = (await pausedTick.json()) as { tick: { due: number; fired: number } };
+  assert.equal(pausedData.tick.due, 0, 'a disabled schedule is invisible to the tick');
+  const midRuns = await fetch(`${base}/api/workflows/${workflow.id}/runs`, { headers: authHeaders });
+  assert.equal(((await midRuns.json()) as { runs: unknown[] }).runs.length, 1, 'nothing fired while disabled');
+
+  const unknownToggle = await fetch(`${base}/api/projects/${project.id}/schedules/999999/disable`, { method: 'POST', headers: authHeaders });
+  assert.equal(unknownToggle.status, 404, 'toggling an unknown schedule is 404');
+
+  const enabledRes = await fetch(`${base}/api/projects/${project.id}/schedules/${schedule.id}/enable`, { method: 'POST', headers: authHeaders });
+  assert.equal(enabledRes.status, 200);
+  assert.equal(((await enabledRes.json()) as { schedule: { enabled: boolean } }).schedule.enabled, true);
+  const resumedTick = await fetch(`${base}/api/scheduler/tick`, { method: 'POST', headers: authHeaders });
+  const resumedData = (await resumedTick.json()) as { tick: { fired: number } };
+  assert.equal(resumedData.tick.fired, 1, 're-enabling fires the overdue schedule once');
+  const resumedRuns = await fetch(`${base}/api/workflows/${workflow.id}/runs`, { headers: authHeaders });
+  assert.equal(((await resumedRuns.json()) as { runs: unknown[] }).runs.length, 2, 'exactly one more run after re-enabling');
 
   const delRes = await fetch(`${base}/api/projects/${project.id}/schedules/${schedule.id}`, {
     method: 'DELETE', headers: authHeaders,

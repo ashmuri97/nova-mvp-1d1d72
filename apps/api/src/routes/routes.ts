@@ -34,7 +34,7 @@ import {
   createWorkflowTrigger, listProjectTriggers, deleteWorkflowTrigger, dispatchProjectEvent,
 } from '../workflows/triggers.js';
 import {
-  createWorkflowSchedule, listProjectSchedules, deleteWorkflowSchedule, runDueSchedules,
+  createWorkflowSchedule, listProjectSchedules, deleteWorkflowSchedule, setScheduleEnabled, runDueSchedules,
 } from '../workflows/schedules.js';
 import {
   providerCatalog, listIntegrations, startIntegrationFlow, completeIntegrationFlow, revokeIntegration,
@@ -968,6 +968,29 @@ export function buildRouter(db: DataStore, gateway: ModelGateway, imageGateway: 
     const project = await getProject(ctx, user.id);
     const b = ctx.body as { workflowId?: unknown; intervalMinutes?: unknown };
     return { schedule: await createWorkflowSchedule(db, user.id, project.id, b) };
+  });
+
+  // Pause without deletion (Phase 9, tranche 4): a disabled schedule is
+  // invisible to the sweep — not due, not advanced, next_run_at kept — so
+  // windows that pass while disabled are skipped exactly like downtime
+  // (no catch-up), and re-enabling fires it once at the next tick if it is
+  // overdue. Ownership enforced like delete; both actions audited.
+  router.post('/api/projects/:id/schedules/:scheduleId/disable', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const scheduleId = Number(ctx.params.scheduleId);
+    const schedules = await listProjectSchedules(db, project.id);
+    if (!schedules.some((s) => s.id === scheduleId)) throw new HttpError(404, 'Schedule not found');
+    return { schedule: await setScheduleEnabled(db, user.id, scheduleId, false) };
+  });
+
+  router.post('/api/projects/:id/schedules/:scheduleId/enable', async (ctx) => {
+    const user = await withAuth(ctx);
+    const project = await getProject(ctx, user.id);
+    const scheduleId = Number(ctx.params.scheduleId);
+    const schedules = await listProjectSchedules(db, project.id);
+    if (!schedules.some((s) => s.id === scheduleId)) throw new HttpError(404, 'Schedule not found');
+    return { schedule: await setScheduleEnabled(db, user.id, scheduleId, true) };
   });
 
   router.delete('/api/projects/:id/schedules/:scheduleId', async (ctx) => {
