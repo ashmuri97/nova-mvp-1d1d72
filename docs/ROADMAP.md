@@ -193,7 +193,7 @@ Known Phase-2 limitations (honest):
 - ✅ Agent runtime with enforced step/cost budgets and a human approval gate (tranche 1 above; roles/permissions granularity not built, honestly)
 - ✅ Workflow builder — deterministic, user-authored step sequences with enforced budgets and the approval gate (tranche 2 above; no triggers/scheduling/data piping yet, honestly)
 - ✅ Triggers — internal project events (upload, commit, analysis/tests/review completion) fire workflows in-request, never fail the causing action, and cannot bypass the approval gate (tranche 3 above; no webhooks/schedules/payload yet, honestly)
-- ✅ Scheduled tasks — fixed intervals fire due workflows on an in-process 1-minute sweep (or a manual tick that never fires early), no catch-up for missed windows, failed fires audited and advanced, the gate applies (tranche 4 above; no cron/timezones/enable-disable yet, honestly)
+- ✅ Scheduled tasks — fixed intervals fire due workflows on an in-process 1-minute sweep (or a manual tick that never fires early), no catch-up for missed windows, failed fires audited and advanced, the gate applies (tranche 4 above; no cron/timezones yet, honestly — the enable/disable flag arrived later, Phase 9 tranche 4)
 - ✅ Integrations hub (OAuth) — user-scoped authorization-code connections to GitHub/Google/Slack/Notion with single-use state, honest 502 on failed exchanges, tokens stored as-is and never exposed (tranche 5 above; connection layer only — nothing consumes the tokens yet, no webhooks, honestly)
 
 ## Phase 7 — Scale & Governance
@@ -230,6 +230,11 @@ Known Phase-2 limitations (honest):
   ever read it; npm start / dev now load it via node's own
   `--env-file-if-exists`, zero dependencies, real env vars always win —
   bug fix, tranche 3 above)
+- Schedule pause (an explicit enabled flag: disable makes a schedule
+  invisible to the sweep without deleting it — kept `next_run_at` means the
+  disabled period is downtime, so re-enabling fires once at the next tick if
+  overdue, never a backfill; enable/disable routes audited, shown in the web
+  client, migration 16 — tranche 4 above)
 - Honestly NOT built yet (candidates for later tranches, no promises):
   background/async execution (the synchronous-inside-the-request policy
   stands), mid-run cancel, and external webhooks firing workflows (the

@@ -28,7 +28,12 @@ import { loadWorkflow, startWorkflowRun } from './runtime.js';
  *   moment. Missed windows are skipped, never backfilled.
  * - The timer lives inside the API process: while the process is down
  *   nothing fires. Fixed intervals only — no cron expressions, no timezone
- *   configuration, no enable/disable flag (delete is the honest off switch).
+ *   configuration. An explicit enabled flag (Phase 9, tranche 4) suspends a
+ *   schedule without deleting it: a disabled schedule is invisible to the
+ *   sweep — never due, never advanced — and its next_run_at is kept, so
+ *   re-enabling behaves exactly like recovering from downtime (the next
+ *   tick fires it once if overdue, never a backfill). Deletion remains the
+ *   permanent off switch.
  */
 export const SCHEDULE_LIMITS = {
   /** Maximum schedules per project. */
@@ -53,6 +58,17 @@ export interface WorkflowScheduleRecord {
   last_run_at: string | null;
   next_run_at: string;
   created_at: string;
+  /** Whether the sweep may fire it (Phase 9, tranche 4): disabled = downtime. */
+  enabled: boolean;
+}
+
+/** The storage shape: SQLite/Postgres keep the flag as INTEGER 0/1. */
+interface ScheduleDbRow extends Omit<WorkflowScheduleRecord, 'enabled'> {
+  enabled: number;
+}
+
+function toScheduleRecord(row: ScheduleDbRow): WorkflowScheduleRecord {
+  return { ...row, enabled: row.enabled === 1 };
 }
 
 function asString(v: unknown): string | null {
@@ -109,7 +125,7 @@ export async function createWorkflowSchedule(
   return {
     id: res.id, project_id: projectId, user_id: userId, workflow_id: workflow.id,
     interval_minutes: input.intervalMinutes, last_run_at: null, next_run_at: nextRunAt,
-    created_at: createdAt,
+    created_at: createdAt, enabled: true,
   };
 }
 
@@ -118,13 +134,40 @@ export async function listProjectSchedules(
   db: DataStore,
   projectId: number
 ): Promise<Array<WorkflowScheduleRecord & { workflow_name: string }>> {
-  const rows = await db.all<WorkflowScheduleRecord & { workflow_name: string }>(
-    `SELECT s.id, s.project_id, s.user_id, s.workflow_id, s.interval_minutes, s.last_run_at, s.next_run_at, s.created_at, w.name AS workflow_name
+  const rows = await db.all<ScheduleDbRow & { workflow_name: string }>(
+    `SELECT s.id, s.project_id, s.user_id, s.workflow_id, s.interval_minutes, s.last_run_at, s.next_run_at, s.created_at, s.enabled, w.name AS workflow_name
      FROM schedules s JOIN workflows w ON w.id = s.workflow_id
      WHERE s.project_id = ? ORDER BY s.id DESC`,
     [projectId]
   );
-  return rows;
+  return rows.map((row) => ({ ...toScheduleRecord(row), workflow_name: row.workflow_name }));
+}
+
+/**
+ * Suspends or resumes a schedule without deleting it (Phase 9, tranche 4).
+ * Disable is downtime, not deletion: next_run_at is kept untouched, so
+ * windows that pass while disabled are skipped exactly like the
+ * no-catch-up policy skips downtime, and the first tick after
+ * re-enabling fires the schedule once if it is overdue. Ownership like
+ * delete (404 for another user's or an unknown id); both actions audited.
+ */
+export async function setScheduleEnabled(
+  db: DataStore,
+  userId: number,
+  scheduleId: number,
+  enabled: boolean
+): Promise<WorkflowScheduleRecord> {
+  const row = await db.get<ScheduleDbRow>(
+    'SELECT id, project_id, user_id, workflow_id, interval_minutes, last_run_at, next_run_at, created_at, enabled FROM schedules WHERE id = ?',
+    [scheduleId]
+  );
+  if (!row || row.user_id !== userId) throw new HttpError(404, 'Schedule not found');
+  await db.run('UPDATE schedules SET enabled = ? WHERE id = ?', [enabled ? 1 : 0, row.id]);
+  await db.run('INSERT INTO audit_log (user_id, action, detail) VALUES (?, ?, ?)', [
+    userId, enabled ? 'schedule.enable' : 'schedule.disable',
+    `schedule ${row.id} (every ${row.interval_minutes}m → workflow ${row.workflow_id}) ${enabled ? 'enabled' : 'disabled'}`,
+  ]);
+  return { ...toScheduleRecord(row), enabled };
 }
 
 /** Deletes a schedule (ownership enforced; 404 for another user's). */
@@ -143,7 +186,7 @@ export async function deleteWorkflowSchedule(db: DataStore, userId: number, sche
 // ---------- the sweep ----------
 
 export interface ScheduleSweepResult {
-  /** Due schedules the sweep attempted. */
+  /** Due schedules the sweep attempted (a disabled schedule is never due). */
   due: number;
   /** Fires that started a run (including runs that then failed mid-pipeline). */
   fired: number;
@@ -165,8 +208,8 @@ export async function runDueSchedules(
   now: Date = new Date()
 ): Promise<ScheduleSweepResult> {
   const nowIso = now.toISOString();
-  const due = await db.all<WorkflowScheduleRecord>(
-    'SELECT id, project_id, user_id, workflow_id, interval_minutes, last_run_at, next_run_at, created_at FROM schedules WHERE next_run_at <= ? ORDER BY next_run_at ASC',
+  const due = await db.all<ScheduleDbRow>(
+    'SELECT id, project_id, user_id, workflow_id, interval_minutes, last_run_at, next_run_at, created_at, enabled FROM schedules WHERE next_run_at <= ? AND enabled = 1 ORDER BY next_run_at ASC',
     [nowIso]
   );
   const result: ScheduleSweepResult = { due: due.length, fired: 0, failed: 0 };
